@@ -104,4 +104,12 @@ public class ExampleUnitTest {
         assertEquals(5598, routes.get(2).distance.value);
         assertEquals("5.6 km", routes.get(2).distance.text);
     }
+
+    @Test
+    public void shouldPromptOpenSettingsOnlyWhenDeniedWithoutRationale() {
+        assertFalse(MapsActivity.shouldPromptOpenSettings(true, false));
+        assertFalse(MapsActivity.shouldPromptOpenSettings(true, true));
+        assertFalse(MapsActivity.shouldPromptOpenSettings(false, true));
+        assertTrue(MapsActivity.shouldPromptOpenSettings(false, false));
+    }
 }
