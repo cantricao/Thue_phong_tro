@@ -114,6 +114,8 @@ fun rememberAppBackStack(initial: AppRoute = MapRoute): SnapshotStateList<AppRou
 fun AppNavHost(
     state: MapsUiState,
     onFabClick: () -> Unit,
+    onLocationButtonResult: (Boolean) -> Unit,
+    onLocationButtonError: (Throwable) -> Unit,
     onAllowPermission: () -> Unit,
     onDismissDialog: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -168,6 +170,8 @@ fun AppNavHost(
                             backStack.add(route)
                         }
                     },
+                    onLocationButtonResult = onLocationButtonResult,
+                    onLocationButtonError = onLocationButtonError,
                     onAllowPermission = onAllowPermission,
                     onDismissDialog = onDismissDialog,
                     onOpenSettings = onOpenSettings

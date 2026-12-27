@@ -3,6 +3,7 @@ package com.example.caotri.mapapplication.ui.map
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -29,6 +30,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.locationbutton.compose.LocationButton
+import androidx.core.locationbutton.compose.LocationButtonTextType
 import com.example.caotri.mapapplication.R
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
@@ -49,6 +52,7 @@ data class MapsUiState(
     val listings: List<ListingItem> = emptyList(),
     val polylinePoints: List<LatLng> = emptyList(),
     val isMyLocationEnabled: Boolean = false,
+    val hasPreciseLocation: Boolean = false,
     val isLoading: Boolean = false,
     val cameraTarget: CameraTarget? = null,
     val permissionDialog: PermissionDialogState = PermissionDialogState.NONE
@@ -85,12 +89,15 @@ enum class PermissionDialogState {
  * Compose replacement for activity_maps.xml (CoordinatorLayout + SupportMapFragment + FAB + ProgressBar).
  * Renders GoogleMap edge-to-edge using Scaffold innerPadding as map contentPadding so controls and
  * attribution remain legible outside system bars while the map canvas spans full screen.
+ * Uses the Android 17+ Jetpack LocationButton for session-based precise location access.
  */
 @Composable
 fun MapsScreen(
     state: MapsUiState,
     onFabClick: () -> Unit,
     onListingSelected: (ListingItem) -> Unit,
+    onLocationButtonResult: (Boolean) -> Unit,
+    onLocationButtonError: (Throwable) -> Unit,
     onAllowPermission: () -> Unit,
     onDismissDialog: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -170,6 +177,26 @@ fun MapsScreen(
                         width = 10f
                     )
                 }
+            }
+
+            if (!state.hasPreciseLocation) {
+                LocationButton(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(
+                            start = 16.dp,
+                            bottom = innerPadding.calculateBottomPadding() + 16.dp
+                        ),
+                    backgroundColor = MaterialTheme.colorScheme.primary,
+                    textColor = Color.White,
+                    iconTint = Color.White,
+                    cornerRadius = 24.dp,
+                    pressedCornerRadius = 12.dp,
+                    textType = LocationButtonTextType.UsePreciseLocation,
+                    clickablePadding = PaddingValues(6.dp),
+                    onError = onLocationButtonError,
+                    onPermissionResult = onLocationButtonResult
+                )
             }
 
             if (state.isLoading) {

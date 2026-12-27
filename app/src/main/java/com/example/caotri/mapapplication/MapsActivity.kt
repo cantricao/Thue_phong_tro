@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -47,7 +48,6 @@ class MapsActivity :
     private var lastLocation: Location? = null
     private var activeRequests = 0
     private var cameraRequestSeq = 0
-    private var permissionFlowStartedThisLaunch = false
 
     private var geocodingTask: Geocoding? = null
     private var directionFinderTask: DirectionFinder? = null
@@ -77,6 +77,8 @@ class MapsActivity :
                 AppNavHost(
                     state = uiState,
                     onFabClick = ::handleFabClick,
+                    onLocationButtonResult = ::handleLocationButtonResult,
+                    onLocationButtonError = ::handleLocationButtonError,
                     onAllowPermission = {
                         uiState = uiState.copy(permissionDialog = PermissionDialogState.NONE)
                         launchLocationPermissionPrompt()
@@ -105,14 +107,29 @@ class MapsActivity :
             Toast.makeText(this, R.string.missing_api_key, Toast.LENGTH_LONG).show()
         }
 
+        // Enable MyLocation immediately if approximate or session-precise access is already granted;
+        // otherwise keep the system LocationButton visible on the map instead of blocking launch.
         if (hasFineOrCoarsePermission()) {
             enableMyLocationIfPermitted()
-        } else if (!permissionFlowStartedThisLaunch) {
-            permissionFlowStartedThisLaunch = true
-            requestLocationWithRationale()
         }
 
         geocodingTask = Geocoding(this).also { it.execute() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Re-check permission state because session-based LocationButton grants expire after leaving the app.
+        val hasFine = hasFinePermission()
+        val hasAny = hasFine || hasCoarsePermission()
+        if (uiState.hasPreciseLocation != hasFine || uiState.isMyLocationEnabled != hasAny) {
+            uiState = uiState.copy(
+                hasPreciseLocation = hasFine,
+                isMyLocationEnabled = hasAny
+            )
+            if (!hasAny) {
+                lastLocation = null
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -167,6 +184,22 @@ class MapsActivity :
         }
     }
 
+    private fun handleLocationButtonResult(granted: Boolean) {
+        if (granted) {
+            enableMyLocationIfPermitted()
+        } else {
+            Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun handleLocationButtonError(error: Throwable) {
+        Log.w(TAG, "LocationButton session error: ${error.javaClass.simpleName}")
+        Toast.makeText(this, R.string.location_button_error, Toast.LENGTH_SHORT).show()
+        if (!hasFineOrCoarsePermission()) {
+            requestLocationWithRationale()
+        }
+    }
+
     private fun launchMatrixFinders(origin: Location) {
         val allPositions = uiState.listings.map { LatLng(it.latitude, it.longitude) }
         var i = 0
@@ -192,17 +225,12 @@ class MapsActivity :
     private fun hasFineOrCoarsePermission(): Boolean = hasFinePermission() || hasCoarsePermission()
 
     private fun shouldShowLocationRationale(): Boolean {
-        return ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_FINE_LOCATION) ||
-            ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_COARSE_LOCATION)
+        return ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_COARSE_LOCATION)
     }
 
     private fun launchLocationPermissionPrompt() {
-        locationPermissionLauncher.launch(
-            arrayOf(
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION
-            )
-        )
+        // ACCESS_FINE_LOCATION uses onlyForLocationButton, so runtime prompts request approximate location only.
+        locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION))
     }
 
     private fun requestLocationWithRationale() {
@@ -211,10 +239,15 @@ class MapsActivity :
     }
 
     private fun enableMyLocationIfPermitted() {
-        if (!hasFineOrCoarsePermission()) {
+        val hasFine = hasFinePermission()
+        val hasAny = hasFine || hasCoarsePermission()
+        if (!hasAny) {
             return
         }
-        uiState = uiState.copy(isMyLocationEnabled = true)
+        uiState = uiState.copy(
+            isMyLocationEnabled = true,
+            hasPreciseLocation = hasFine
+        )
         loadLastLocationAsync { location ->
             lastLocation = location
             if (location != null) {
@@ -377,6 +410,8 @@ class MapsActivity :
     }
 
     companion object {
+        private const val TAG = "MapsActivity"
+
         // Safe under both TRAFFIC_UNAWARE (625 max elements) and TRANSIT (100 max elements).
         const val MATRIX_BATCH_SIZE = 100
 

@@ -1,6 +1,6 @@
 # Testing Strategy
 
-This project is a **single-Activity pure Jetpack Compose Material 3** app (`MapsActivity.kt`, `AppNavigation.kt` with Navigation 3 `1.2.2` + `SupportingPaneSceneStrategy` `1.3.0`, `MapsScreen.kt` with `maps-compose:6.7.2`, `DetailLocationScreen.kt`), Java/Kotlin 17, Gradle 9.9.4, AGP 9.5.3 (built-in Kotlin 2.2.10), `compileSdk 37`, `targetSdk 35`, plus a zero-dependency Node.js backend proxy (`backend/`).
+This project is a **single-Activity pure Jetpack Compose Material 3** app (`MapsActivity.kt`, `AppNavigation.kt` with Navigation 3 `1.2.2` + `SupportingPaneSceneStrategy` `1.3.0`, `MapsScreen.kt` with `maps-compose:6.7.2` + `locationbutton-compose:1.0.0-alpha01`, `DetailLocationScreen.kt`), Java/Kotlin 17, Gradle 9.9.4, AGP 9.5.3 (built-in Kotlin 2.2.10), `compileSdk 37`, `targetSdk 37`, plus a zero-dependency Node.js backend proxy (`backend/`).
 
 ## Test Frameworks
 
