@@ -1,0 +1,7 @@
+node_modules
+*.test.mjs
+.env
+.env.*
+README.md
+Dockerfile
+.dockerignore

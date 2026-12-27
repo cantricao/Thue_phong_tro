@@ -1,0 +1,162 @@
+# Self-hosted open-source map stack for Thue_phong_tro:
+# - OSRM (routing + distance matrix)
+# - Nominatim (geocoding, no public 1 req/s rate limit)
+# - Protomaps go-pmtiles (self-hosted vector tile archive server)
+# - Zero-dependency Node.js backend proxy (single entry point for the Android app)
+#
+# Quick start:
+#   cp .env.selfhost.example .env
+#   # Place infra/tiles/<OSM_REGION>.pmtiles (see infra/self-hosting.md)
+#   docker compose up -d
+#
+# Only proxy and pmtiles bind to 127.0.0.1 by default; terminate TLS via Caddy/Nginx/Cloudflare.
+
+name: thue-phong-tro-maps
+
+services:
+  osm-download:
+    image: alpine:3.21
+    restart: "no"
+    environment:
+      OSM_REGION: ${OSM_REGION:-vietnam}
+      OSM_PBF_URL: ${OSM_PBF_URL:-https://download.geofabrik.de/asia/vietnam/vietnam-latest.osm.pbf}
+    volumes:
+      - osm-data:/data
+    command:
+      - /bin/sh
+      - -eu
+      - -c
+      - |
+        PBF="/data/$${OSM_REGION}.osm.pbf"
+        if [ -s "$${PBF}" ]; then
+          echo "OSM extract already present at $${PBF}; skipping download."
+          exit 0
+        fi
+        apk add --no-cache curl >/dev/null
+        echo "Downloading $${OSM_PBF_URL} -> $${PBF}"
+        curl -fSL --retry 3 --retry-delay 5 -o "$${PBF}.tmp" "$${OSM_PBF_URL}"
+        chmod 0644 "$${PBF}.tmp"
+        mv "$${PBF}.tmp" "$${PBF}"
+        echo "Download complete."
+
+  osrm-prepare:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    restart: "no"
+    depends_on:
+      osm-download:
+        condition: service_completed_successfully
+    environment:
+      OSM_REGION: ${OSM_REGION:-vietnam}
+      OSRM_PROFILE: ${OSRM_PROFILE:-car}
+    volumes:
+      - osm-data:/data
+    command:
+      - /bin/sh
+      - -eu
+      - -c
+      - |
+        BASE="/data/$${OSM_REGION}"
+        READY="/data/.osrm-$${OSM_REGION}-$${OSRM_PROFILE}.ready"
+        if [ -f "$${READY}" ]; then
+          echo "OSRM MLD graph already prepared ($${READY}); skipping."
+          exit 0
+        fi
+        echo "Preparing OSRM MLD graph for $${BASE}.osm.pbf using profile $${OSRM_PROFILE}.lua"
+        osrm-extract -p "/opt/$${OSRM_PROFILE}.lua" "$${BASE}.osm.pbf"
+        osrm-partition "$${BASE}.osrm"
+        osrm-customize "$${BASE}.osrm"
+        touch "$${READY}"
+        echo "OSRM graph preparation complete."
+
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    restart: unless-stopped
+    depends_on:
+      osrm-prepare:
+        condition: service_completed_successfully
+    environment:
+      OSM_REGION: ${OSM_REGION:-vietnam}
+      OSRM_MAX_TABLE_SIZE: ${OSRM_MAX_TABLE_SIZE:-100}
+    volumes:
+      - osm-data:/data:ro
+    networks:
+      - maps-net
+    command:
+      - /bin/sh
+      - -eu
+      - -c
+      - exec osrm-routed --algorithm mld --max-table-size "$${OSRM_MAX_TABLE_SIZE}" "/data/$${OSM_REGION}.osrm"
+
+  nominatim:
+    image: mediagis/nominatim:5.3.3
+    restart: unless-stopped
+    shm_size: ${NOMINATIM_SHM_SIZE:-1g}
+    depends_on:
+      osm-download:
+        condition: service_completed_successfully
+    environment:
+      PBF_PATH: /nominatim/data/${OSM_REGION:-vietnam}.osm.pbf
+      IMPORT_STYLE: ${NOMINATIM_IMPORT_STYLE:-full}
+      NOMINATIM_PASSWORD: ${NOMINATIM_PASSWORD:-change_me_internal_only}
+      POSTGRES_SHARED_BUFFERS: ${POSTGRES_SHARED_BUFFERS:-512MB}
+      POSTGRES_MAINTENANCE_WORK_MEM: ${POSTGRES_MAINTENANCE_WORK_MEM:-1GB}
+      POSTGRES_EFFECTIVE_CACHE_SIZE: ${POSTGRES_EFFECTIVE_CACHE_SIZE:-2GB}
+      FREEZE: ${NOMINATIM_FREEZE:-false}
+    volumes:
+      - osm-data:/nominatim/data:ro
+      - nominatim-db:/var/lib/postgresql/16/main
+      - nominatim-flatnode:/nominatim/flatnode
+    networks:
+      - maps-net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8080/status >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30m
+
+  pmtiles:
+    image: protomaps/go-pmtiles:v1.31.2
+    restart: unless-stopped
+    volumes:
+      - ${PMTILES_DIR:-./infra/tiles}:/tiles:ro
+    ports:
+      - "${PMTILES_BIND_ADDR:-127.0.0.1}:${PMTILES_PORT:-8081}:8080"
+    networks:
+      - maps-net
+    command:
+      - serve
+      - /tiles
+      - --port=8080
+      - --cache-size=${PMTILES_CACHE_MB:-256}
+      - --public-url=${PMTILES_PUBLIC_URL:-http://127.0.0.1:8081}
+
+  proxy:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    depends_on:
+      osrm:
+        condition: service_started
+      nominatim:
+        condition: service_started
+    environment:
+      PORT: "8080"
+      OSRM_BASE_URL: http://osrm:5000
+      NOMINATIM_BASE_URL: http://nominatim:8080
+      # Self-hosted Nominatim has no public 1 req/s restriction; set 0 for production throughput.
+      NOMINATIM_MIN_INTERVAL_MS: ${NOMINATIM_MIN_INTERVAL_MS:-0}
+      NOMINATIM_USER_AGENT: ${NOMINATIM_USER_AGENT:-ThuePhongTroApp/1.0 (+https://github.com/cantricao/Thue_phong_tro)}
+    ports:
+      - "${PROXY_BIND_ADDR:-127.0.0.1}:${PROXY_PORT:-8080}:8080"
+    networks:
+      - maps-net
+
+volumes:
+  osm-data:
+  nominatim-db:
+  nominatim-flatnode:
+
+networks:
+  maps-net:
+    driver: bridge
