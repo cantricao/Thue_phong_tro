@@ -46,6 +46,10 @@ class MapsActivity :
     private var lastLocation: Location? = null
     private var activeRequests = 0
     private var cameraRequestSeq = 0
+    private var pendingRoutingAction: (() -> Unit)? = null
+    private val disclosurePrefs by lazy {
+        getSharedPreferences(DISCLOSURE_PREFS_NAME, Context.MODE_PRIVATE)
+    }
 
     private var geocodingTask: Geocoding? = null
     private var directionFinderTask: DirectionFinder? = null
@@ -75,13 +79,33 @@ class MapsActivity :
                     onLocationButtonResult = ::handleLocationButtonResult,
                     onLocationButtonError = ::handleLocationButtonError,
                     onAllowPermission = {
+                        val dialog = uiState.permissionDialog
                         uiState = uiState.copy(permissionDialog = PermissionDialogState.NONE)
-                        launchLocationPermissionPrompt()
+                        when (dialog) {
+                            PermissionDialogState.RATIONALE -> {
+                                markRoutingDisclosureAccepted()
+                                launchLocationPermissionPrompt()
+                            }
+                            PermissionDialogState.ROUTING_DISCLOSURE -> {
+                                markRoutingDisclosureAccepted()
+                                val action = pendingRoutingAction
+                                pendingRoutingAction = null
+                                if (hasFineOrCoarsePermission()) {
+                                    action?.invoke()
+                                } else {
+                                    Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            else -> Unit
+                        }
                     },
                     onDismissDialog = {
-                        val wasRationale = uiState.permissionDialog == PermissionDialogState.RATIONALE
+                        val wasRationaleOrDisclosure =
+                            uiState.permissionDialog == PermissionDialogState.RATIONALE ||
+                                uiState.permissionDialog == PermissionDialogState.ROUTING_DISCLOSURE
+                        pendingRoutingAction = null
                         uiState = uiState.copy(permissionDialog = PermissionDialogState.NONE)
-                        if (wasRationale) {
+                        if (wasRationaleOrDisclosure) {
                             Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show()
                         }
                     },
@@ -158,7 +182,10 @@ class MapsActivity :
         }
         val cached = lastLocation
         if (cached != null) {
-            launchMatrixFinders(cached)
+            runWithRoutingDisclosure {
+                val origin = lastLocation ?: return@runWithRoutingDisclosure
+                launchMatrixFinders(origin)
+            }
             return
         }
         loadLastLocationAsync { location ->
@@ -168,7 +195,10 @@ class MapsActivity :
             }
             lastLocation = location
             uiState = uiState.copy(lastLocation = location)
-            launchMatrixFinders(location)
+            runWithRoutingDisclosure {
+                val origin = lastLocation ?: return@runWithRoutingDisclosure
+                launchMatrixFinders(origin)
+            }
         }
     }
 
@@ -224,6 +254,23 @@ class MapsActivity :
     private fun requestLocationWithRationale() {
         // Always present prominent disclosure (including off-device proxy transmission) before the system prompt.
         uiState = uiState.copy(permissionDialog = PermissionDialogState.RATIONALE)
+    }
+
+    private fun hasAcceptedRoutingDisclosure(): Boolean {
+        return disclosurePrefs.getBoolean(KEY_ROUTING_DISCLOSURE_ACCEPTED, false)
+    }
+
+    private fun markRoutingDisclosureAccepted() {
+        disclosurePrefs.edit().putBoolean(KEY_ROUTING_DISCLOSURE_ACCEPTED, true).apply()
+    }
+
+    private fun runWithRoutingDisclosure(action: () -> Unit) {
+        if (shouldShowRoutingDisclosure(hasFineOrCoarsePermission(), hasAcceptedRoutingDisclosure())) {
+            pendingRoutingAction = action
+            uiState = uiState.copy(permissionDialog = PermissionDialogState.ROUTING_DISCLOSURE)
+            return
+        }
+        action()
     }
 
     private fun enableMyLocationIfPermitted() {
@@ -302,10 +349,13 @@ class MapsActivity :
             Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show()
             return
         }
-        val origin = "${currentLoc.latitude},${currentLoc.longitude}"
-        val destination = "${route.latitude},${route.longitude}"
-        directionFinderTask?.cancel()
-        directionFinderTask = DirectionFinder(this, origin, destination).also { it.execute() }
+        runWithRoutingDisclosure {
+            val freshLoc = lastLocation ?: return@runWithRoutingDisclosure
+            val origin = "${freshLoc.latitude},${freshLoc.longitude}"
+            val destination = "${route.latitude},${route.longitude}"
+            directionFinderTask?.cancel()
+            directionFinderTask = DirectionFinder(this, origin, destination).also { it.execute() }
+        }
     }
 
     override fun onMatrixFinderStart() {
@@ -400,9 +450,17 @@ class MapsActivity :
 
     companion object {
         private const val TAG = "MapsActivity"
+        private const val DISCLOSURE_PREFS_NAME = "location_disclosure_prefs"
+        private const val KEY_ROUTING_DISCLOSURE_ACCEPTED = "routing_disclosure_accepted"
 
         // Safe batch size for OSRM public table API URL length and element limits.
         const val MATRIX_BATCH_SIZE = 50
+
+        @JvmStatic
+        @VisibleForTesting
+        fun shouldShowRoutingDisclosure(hasPermission: Boolean, disclosureAccepted: Boolean): Boolean {
+            return hasPermission && !disclosureAccepted
+        }
 
         @JvmStatic
         @VisibleForTesting

@@ -124,6 +124,7 @@ data class CameraTarget(
 enum class PermissionDialogState {
     NONE,
     RATIONALE,
+    ROUTING_DISCLOSURE,
     OPEN_SETTINGS
 }
 
@@ -371,7 +372,8 @@ fun MapsScreen(
 
     when (state.permissionDialog) {
         PermissionDialogState.NONE -> Unit
-        PermissionDialogState.RATIONALE -> {
+        PermissionDialogState.RATIONALE,
+        PermissionDialogState.ROUTING_DISCLOSURE -> {
             AlertDialog(
                 onDismissRequest = onDismissDialog,
                 title = { Text(text = stringResource(R.string.location_rationale_title)) },
