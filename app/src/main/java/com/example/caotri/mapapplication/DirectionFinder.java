@@ -4,6 +4,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
+import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
+
 import com.google.android.gms.maps.model.LatLng;
 
 import org.json.JSONArray;
@@ -14,23 +17,27 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.UnsupportedEncodingException;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+/**
+ * Fetches route directions via the backend Routes API v2 proxy (POST /api/routes),
+ * keeping server-side API keys out of the Android APK.
+ */
 public class DirectionFinder {
     private static final String TAG = "DirectionFinder";
-    // NOTE: Legacy Directions API endpoint. Migrate to Routes API (POST https://routes.googleapis.com/directions/v2:computeRoutes)
-    // behind a server-side proxy for production apps so API keys are never shipped inside APKs.
-    private static final String DIRECTION_URL_API = "https://maps.googleapis.com/maps/api/directions/json?";
     private static final int TIMEOUT_MS = 10_000;
+    private static final Set<String> FAILED_REQUEST_KEYS = ConcurrentHashMap.newKeySet();
 
     private final DirectionFinderListener listener;
     private final String origin;
@@ -46,8 +53,19 @@ public class DirectionFinder {
 
     public void execute() {
         listener.onDirectionFinderStart();
-        if (!hasConfiguredApiKey() || origin == null || origin.isEmpty() || destination == null || destination.isEmpty()) {
-            Log.w(TAG, "Skipping Directions request: missing MAPS_API_KEY or origin/destination.");
+        String baseUrl = getProxyBaseUrl();
+        LatLng originPoint = parseLatLng(origin);
+        LatLng destinationPoint = parseLatLng(destination);
+        if (baseUrl == null || originPoint == null || destinationPoint == null) {
+            Log.w(TAG, "Skipping Routes request: missing ROUTES_PROXY_BASE_URL or valid coordinates.");
+            listener.onDirectionFinderSuccess(Collections.emptyList());
+            executor.shutdown();
+            return;
+        }
+        String requestKey = originPoint.latitude + "," + originPoint.longitude
+                + "->" + destinationPoint.latitude + "," + destinationPoint.longitude;
+        if (FAILED_REQUEST_KEYS.contains(requestKey)) {
+            Log.w(TAG, "Skipping previously failed Routes request (400/403/429 latch): " + requestKey);
             listener.onDirectionFinderSuccess(Collections.emptyList());
             executor.shutdown();
             return;
@@ -55,12 +73,13 @@ public class DirectionFinder {
         executor.execute(() -> {
             List<Route> routes = Collections.emptyList();
             try {
-                String raw = fetchUrl(createUrl());
+                JSONObject payload = buildRequestPayload(originPoint, destinationPoint, "DRIVE");
+                String raw = postJson(baseUrl + "/api/routes", payload, requestKey);
                 if (raw != null) {
-                    routes = parseJson(raw);
+                    routes = parseRoutesResponse(raw);
                 }
             } catch (IOException | JSONException e) {
-                Log.e(TAG, "Failed to fetch or parse directions", e);
+                Log.e(TAG, "Failed to fetch or parse Routes API response", e);
             }
             List<Route> finalRoutes = routes;
             mainHandler.post(() -> listener.onDirectionFinderSuccess(finalRoutes));
@@ -72,29 +91,86 @@ public class DirectionFinder {
         executor.shutdownNow();
     }
 
-    private boolean hasConfiguredApiKey() {
-        String key = BuildConfig.MAPS_API_KEY;
-        return key != null && !key.trim().isEmpty() && !"DEFAULT_API_KEY".equals(key.trim());
+    @VisibleForTesting
+    static void clearFailedRequestLatch() {
+        FAILED_REQUEST_KEYS.clear();
     }
 
-    private String createUrl() throws UnsupportedEncodingException {
-        String urlOrigin = URLEncoder.encode(origin, StandardCharsets.UTF_8.name());
-        String urlDestination = URLEncoder.encode(destination, StandardCharsets.UTF_8.name());
-        return DIRECTION_URL_API + "origin=" + urlOrigin + "&destination=" + urlDestination + "&key=" + BuildConfig.MAPS_API_KEY;
+    @Nullable
+    static String getProxyBaseUrl() {
+        String raw = BuildConfig.ROUTES_PROXY_BASE_URL;
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || "UNCONFIGURED".equals(trimmed)) {
+            return null;
+        }
+        while (trimmed.endsWith("/")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1);
+        }
+        return trimmed;
     }
 
-    private String fetchUrl(String link) throws IOException {
+    @Nullable
+    static LatLng parseLatLng(@Nullable String value) {
+        if (value == null) {
+            return null;
+        }
+        String[] parts = value.split(",");
+        if (parts.length != 2) {
+            return null;
+        }
+        try {
+            double lat = Double.parseDouble(parts[0].trim());
+            double lng = Double.parseDouble(parts[1].trim());
+            if (!Double.isFinite(lat) || !Double.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+                return null;
+            }
+            return new LatLng(lat, lng);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    static JSONObject buildRequestPayload(LatLng origin, LatLng destination, String travelMode) throws JSONException {
+        JSONObject payload = new JSONObject();
+        payload.put("origin", toLatLngJson(origin));
+        payload.put("destination", toLatLngJson(destination));
+        payload.put("travelMode", travelMode);
+        return payload;
+    }
+
+    static JSONObject toLatLngJson(LatLng point) throws JSONException {
+        JSONObject obj = new JSONObject();
+        obj.put("latitude", point.latitude);
+        obj.put("longitude", point.longitude);
+        return obj;
+    }
+
+    private String postJson(String link, JSONObject payload, String requestKey) throws IOException {
         HttpURLConnection conn = null;
         try {
             URL url = new URL(link);
             conn = (HttpURLConnection) url.openConnection();
             conn.setConnectTimeout(TIMEOUT_MS);
             conn.setReadTimeout(TIMEOUT_MS);
-            conn.setRequestMethod("GET");
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(bytes);
+            }
             int code = conn.getResponseCode();
-            // Do not automatically retry 400/403/429 responses.
+            // Do not automatically retry 400, 403, or 429 responses.
+            if (code == 400 || code == 403 || code == 429) {
+                FAILED_REQUEST_KEYS.add(requestKey);
+                Log.w(TAG, "Routes proxy rejected request with HTTP " + code + "; latching key.");
+                return null;
+            }
             if (code != HttpURLConnection.HTTP_OK) {
-                Log.w(TAG, "Directions HTTP status: " + code);
+                Log.w(TAG, "Routes proxy HTTP status: " + code);
                 return null;
             }
             try (InputStream is = conn.getInputStream();
@@ -113,41 +189,62 @@ public class DirectionFinder {
         }
     }
 
-    private List<Route> parseJson(String data) throws JSONException {
+    @VisibleForTesting
+    static List<Route> parseRoutesResponse(String data) throws JSONException {
         List<Route> routes = new ArrayList<>();
         JSONObject jsonData = new JSONObject(data);
-        if (!"OK".equals(jsonData.optString("status"))) {
-            return routes;
-        }
         JSONArray jsonRoutes = jsonData.optJSONArray("routes");
         if (jsonRoutes == null) {
             return routes;
         }
         for (int i = 0; i < jsonRoutes.length(); i++) {
             JSONObject jsonRoute = jsonRoutes.getJSONObject(i);
-            JSONArray jsonLegs = jsonRoute.optJSONArray("legs");
-            if (jsonLegs == null || jsonLegs.length() == 0) {
-                continue;
-            }
             Route route = new Route();
-            JSONObject overviewPolylineJson = jsonRoute.getJSONObject("overview_polyline");
-            JSONObject jsonLeg = jsonLegs.getJSONObject(0);
-            JSONObject jsonDistance = jsonLeg.getJSONObject("distance");
-            JSONObject jsonDuration = jsonLeg.getJSONObject("duration");
-            JSONObject jsonEndLocation = jsonLeg.getJSONObject("end_location");
-            JSONObject jsonStartLocation = jsonLeg.getJSONObject("start_location");
-
-            route.distance = new Distance(jsonDistance.getString("text"), jsonDistance.getInt("value"));
-            route.duration = new Duration(jsonDuration.getString("text"), jsonDuration.getInt("value"));
-            route.endAddress = jsonLeg.getString("end_address");
-            route.startAddress = jsonLeg.getString("start_address");
-            route.startLocation = new LatLng(jsonStartLocation.getDouble("lat"), jsonStartLocation.getDouble("lng"));
-            route.endLocation = new LatLng(jsonEndLocation.getDouble("lat"), jsonEndLocation.getDouble("lng"));
-            route.points = decodePolyLine(overviewPolylineJson.getString("points"));
-
+            int distanceMeters = jsonRoute.optInt("distanceMeters", 0);
+            int durationSeconds = parseDurationSeconds(jsonRoute.optString("duration", "0s"));
+            route.distance = new Distance(formatDistanceMeters(distanceMeters), distanceMeters);
+            route.duration = new Duration(formatDurationSeconds(durationSeconds), durationSeconds);
+            JSONObject polylineObj = jsonRoute.optJSONObject("polyline");
+            String encodedPolyline = polylineObj != null ? polylineObj.optString("encodedPolyline", "") : "";
+            route.points = decodePolyLine(encodedPolyline);
             routes.add(route);
         }
         return routes;
+    }
+
+    static int parseDurationSeconds(@Nullable String duration) {
+        if (duration == null) {
+            return 0;
+        }
+        String trimmed = duration.trim();
+        if (trimmed.endsWith("s")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1);
+        }
+        try {
+            return (int) Math.round(Double.parseDouble(trimmed));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    static String formatDistanceMeters(int meters) {
+        if (meters < 1000) {
+            return meters + " m";
+        }
+        return String.format(Locale.US, "%.1f km", meters / 1000.0);
+    }
+
+    static String formatDurationSeconds(int seconds) {
+        if (seconds < 60) {
+            return seconds + " s";
+        }
+        int totalMinutes = (int) Math.round(seconds / 60.0);
+        if (totalMinutes < 60) {
+            return totalMinutes + " min";
+        }
+        int hours = totalMinutes / 60;
+        int minutes = totalMinutes % 60;
+        return minutes == 0 ? hours + " h" : hours + " h " + minutes + " min";
     }
 
     static List<LatLng> decodePolyLine(final String poly) {

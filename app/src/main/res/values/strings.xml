@@ -111,5 +111,13 @@
     <string name="open_settings">Mở Cài đặt</string>
     <string name="allow">Cho phép</string>
     <string name="cancel">Hủy</string>
+    <string name="detail_label_title">Tiêu đề</string>
+    <string name="detail_label_cost">Giá phòng</string>
+    <string name="detail_label_areas">Diện tích</string>
+    <string name="detail_label_formatted_address">Địa chỉ chuẩn</string>
+    <string name="detail_label_address">Địa chỉ</string>
+    <string name="detail_label_route">Khoảng cách</string>
+    <string name="detail_label_description">Mô tả thêm</string>
+    <string name="detail_route_unknown">Unknown</string>
 
 </resources>
