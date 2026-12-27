@@ -1,99 +1,104 @@
 package com.example.caotri.mapapplication;
 
 import android.content.Intent;
-import android.graphics.Bitmap;
-import android.net.Uri;
 import android.os.Bundle;
-import android.support.design.widget.FloatingActionButton;
-import android.support.v7.app.AppCompatActivity;
-import android.support.v7.widget.Toolbar;
-import android.text.Html;
 import android.view.View;
+import android.widget.Button;
 import android.widget.TextView;
-import android.widget.Toast;
 
-import com.facebook.AccessToken;
-import com.facebook.CallbackManager;
-import com.facebook.FacebookCallback;
-import com.facebook.FacebookException;
-import com.facebook.FacebookSdk;
-import com.facebook.appevents.AppEventsLogger;
-import com.facebook.login.LoginResult;
-import com.facebook.login.widget.LoginButton;
-import com.facebook.share.model.ShareContent;
-import com.facebook.share.model.ShareLinkContent;
-import com.facebook.share.model.SharePhoto;
-import com.facebook.share.model.SharePhotoContent;
-import com.facebook.share.widget.LikeView;
-import com.facebook.share.widget.ShareButton;
-import com.facebook.share.widget.ShareDialog;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.Toolbar;
+import androidx.core.content.IntentCompat;
+import androidx.core.text.HtmlCompat;
 
-import java.util.Arrays;
+import com.google.android.material.appbar.CollapsingToolbarLayout;
 
-public class DetailLocation extends AppCompatActivity{
+public class DetailLocation extends AppCompatActivity {
 
-    InfoLocation infoLocation;
-    private LikeView likeView;
-    private ShareButton shareButton;
+    private InfoLocation infoLocation;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        FacebookSdk.sdkInitialize(getApplicationContext());
-        AppEventsLogger.activateApp(this);
-        infoLocation = getIntent().getParcelableExtra("details");
+        infoLocation = IntentCompat.getParcelableExtra(getIntent(), "details", InfoLocation.class);
+        if (infoLocation == null) {
+            finish();
+            return;
+        }
         setTitle(infoLocation.getTitle());
         setContentView(R.layout.activity_detail_location);
-        Toolbar toolbar = (Toolbar) findViewById(R.id.toolbar);
+
+        Toolbar toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
-        FloatingActionButton fab = (FloatingActionButton) findViewById(R.id.fab_map);
-        Init();
-        toolbar.setTitle(infoLocation.getTitle());
+        CollapsingToolbarLayout toolbarLayout = findViewById(R.id.toolbar_layout);
+        if (toolbarLayout != null && infoLocation.getTitle() != null) {
+            toolbarLayout.setTitle(infoLocation.getTitle());
+        } else if (toolbar != null && infoLocation.getTitle() != null) {
+            toolbar.setTitle(infoLocation.getTitle());
+        }
+
+        initViews();
     }
 
     public void FabClick(View v) {
-        Intent intent = new Intent(this, MapsActivity.class);
-        setResult(2,intent);
+        setResult(MapsActivity.RESULT_SHOW_DIRECTIONS);
         finish();
     }
 
-    public void Init() {
-        TextView title = (TextView) findViewById(R.id.Title);
-        title.setText(infoLocation.getTitle());
-        TextView address = (TextView) findViewById(R.id.Address);
-        address.setText(infoLocation.getAddress());
-        TextView faddress = (TextView) findViewById(R.id.FormatAddress);
-        faddress.setText(infoLocation.getFormat_address());
-        TextView cost = (TextView) findViewById(R.id.Cost);
-        cost.setText(infoLocation.getCost());
-        TextView areas = (TextView) findViewById(R.id.Areas);
-        String area = infoLocation.getAreas().substring(0,infoLocation.getAreas().length() - 1);
-        areas.setText(Html.fromHtml(area + "<sup>2</sup>"));
-        TextView detail = (TextView) findViewById(R.id.Detail);
-        detail.setText(infoLocation.getDetail());
-        TextView route = (TextView) findViewById(R.id.route);
-        route.setText("Khoảng cách");
-        TextView route_detail = (TextView) findViewById(R.id.route_detail);
-        route_detail.setText("UnKnown");
-        if(infoLocation.getRoute() != null) {
-            route_detail.setText(infoLocation.getRoute());
+    private void initViews() {
+        TextView title = findViewById(R.id.Title);
+        title.setText(safeText(infoLocation.getTitle()));
+
+        TextView address = findViewById(R.id.Address);
+        address.setText(safeText(infoLocation.getAddress()));
+
+        TextView faddress = findViewById(R.id.FormatAddress);
+        faddress.setText(safeText(infoLocation.getFormat_address()));
+
+        TextView cost = findViewById(R.id.Cost);
+        cost.setText(safeText(infoLocation.getCost()));
+
+        TextView areas = findViewById(R.id.Areas);
+        String rawAreas = infoLocation.getAreas();
+        if (rawAreas != null && rawAreas.length() > 1) {
+            String area = rawAreas.substring(0, rawAreas.length() - 1);
+            areas.setText(HtmlCompat.fromHtml(area + "<sup>2</sup>", HtmlCompat.FROM_HTML_MODE_LEGACY));
+        } else {
+            areas.setText(safeText(rawAreas));
         }
-        likeView = (LikeView) findViewById(R.id.like_view);
-        LikeView();
-        shareButton = (ShareButton)findViewById(R.id.fb_share_button);
-        ShareView();
-    }
-    private void LikeView() {
-        likeView.setObjectIdAndType(
-                infoLocation.getUrl(),
-                LikeView.ObjectType.PAGE);
-    }
-    private void ShareView(){
-        ShareLinkContent content = new ShareLinkContent.Builder()
-                .setContentUrl(Uri.parse(infoLocation.getUrl()))
-                .build();
-        shareButton.setShareContent(content);
+
+        TextView detail = findViewById(R.id.Detail);
+        detail.setText(safeText(infoLocation.getDetail()));
+
+        TextView route = findViewById(R.id.route);
+        route.setText("Khoảng cách");
+
+        TextView routeDetail = findViewById(R.id.route_detail);
+        routeDetail.setText(infoLocation.getRoute() != null ? infoLocation.getRoute() : "Unknown");
+
+        Button shareButton = findViewById(R.id.share_button);
+        shareButton.setOnClickListener(v -> shareListing());
     }
 
+    private void shareListing() {
+        StringBuilder shareText = new StringBuilder();
+        if (infoLocation.getTitle() != null) {
+            shareText.append(infoLocation.getTitle());
+        }
+        String linkOrAddress = infoLocation.getUrl() != null ? infoLocation.getUrl() : infoLocation.getFormat_address();
+        if (linkOrAddress != null && !linkOrAddress.isEmpty()) {
+            if (shareText.length() > 0) {
+                shareText.append('\n');
+            }
+            shareText.append(linkOrAddress);
+        }
+        Intent sendIntent = new Intent(Intent.ACTION_SEND);
+        sendIntent.setType("text/plain");
+        sendIntent.putExtra(Intent.EXTRA_TEXT, shareText.toString());
+        startActivity(Intent.createChooser(sendIntent, getString(R.string.share)));
+    }
 
+    private String safeText(String value) {
+        return value != null ? value : "";
+    }
 }
