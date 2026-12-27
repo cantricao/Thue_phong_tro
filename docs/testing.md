@@ -1,10 +1,10 @@
 # Testing Strategy
 
-This project is a hybrid **XML Views + Jetpack Compose** app (`MapsActivity` in XML/Java; `DetailLocation` in Kotlin/Jetpack Compose Material 3), Java/Kotlin 17, Gradle 9.9.4, AGP 9.5.3 (built-in Kotlin 2.2.10), plus a zero-dependency Node.js backend proxy (`backend/`).
+This project is a **single-Activity pure Jetpack Compose Material 3** app (`MapsActivity.kt`, `AppNavigation.kt` with Navigation 3 `1.2.2` + `SupportingPaneSceneStrategy` `1.3.0`, `MapsScreen.kt` with `maps-compose:6.7.2`, `DetailLocationScreen.kt`), Java/Kotlin 17, Gradle 9.9.4, AGP 9.5.3 (built-in Kotlin 2.2.10), `compileSdk 37`, `targetSdk 35`, plus a zero-dependency Node.js backend proxy (`backend/`).
 
 ## Test Frameworks
 
-- **Local Unit & Compose UI Tests (`app/src/test/`)**: JUnit 4 (`4.13.2`), Robolectric (`4.14.1`, `sdk = 34`), Compose BOM (`2025.02.00`), `androidx.compose.ui:ui-test-junit4`, `androidx.test:core` (`1.6.1`), `androidx.test.ext:junit` (`1.2.1`), and Espresso (`3.6.1`).
+- **Local Unit & Compose UI Tests (`app/src/test/`)**: JUnit 4 (`4.13.2`), Robolectric (`4.14.1`, `sdk = 34`), Compose BOM (`2025.12.00`), `androidx.compose.ui:ui-test-junit4`, `androidx.test:core` (`1.6.1`), `androidx.test.ext:junit` (`1.2.1`), and Espresso (`3.6.1`).
 - **Instrumented Tests (`app/src/androidTest/`)**: `androidx.test.ext:junit` (`1.2.1`), `androidx.test:runner` (`1.6.2`), `androidx.test:rules` (`1.6.1`), Espresso (`3.6.1`), and `androidx.compose.ui:ui-test-junit4`.
 - **Backend Proxy Tests (`backend/`)**: Node.js built-in test runner (`node --test server.test.mjs`).
 - **Code Coverage**: JaCoCo (`0.8.12`) via the `jacocoTestReport` Gradle task (XML and HTML reports covering both Java and Kotlin classes).
@@ -12,9 +12,9 @@ This project is a hybrid **XML Views + Jetpack Compose** app (`MapsActivity` in 
 ## Current Test Suites
 
 - `app/src/test/java/com/example/caotri/mapapplication/ExampleUnitTest.java` — Covers `Route` data access, `DirectionFinder` / `MatrixFinder` Routes API v2 parsing, `Geocoding` v4 response parsing, `MapsActivity.hasAnyLocationPermission`, `MapsActivity.shouldPromptOpenSettings`, and `MapsActivity.selectBestLocation`.
-- `app/src/test/java/com/example/caotri/mapapplication/DetailLocationComposeTest.kt` — Runs `DetailLocationScreen` locally under Robolectric with `createComposeRule()` and verifies rendered listing fields, `onShareClick` / `onDirectionsClick` callbacks, and `formatAreaText` superscript formatting.
+- `app/src/test/java/com/example/caotri/mapapplication/DetailLocationComposeTest.kt` — Runs `DetailLocationScreen` locally under Robolectric with `createComposeRule()`, verifies rendered listing fields, `onShareClick` / `onDirectionsClick` callbacks, `formatAreaText` superscript formatting, Navigation 3 `Parcelable` route round-trips (`MapRoute`, `ListingDetailRoute`), and `MapsActivity.MATRIX_BATCH_SIZE == 100`.
 - `app/src/androidTest/java/com/example/caotri/mapapplication/ApplicationTest.java` — Basic AndroidX instrumented context verification test.
-- `backend/server.test.mjs` — Covers `/healthz`, `POST /api/routes`, `POST /api/route-matrix`, and `POST /api/geocode` encoding, headers, validation, and no auto-retry on HTTP `429`.
+- `backend/server.test.mjs` — Covers `/healthz`, `POST /api/routes` (`TRAFFIC_UNAWARE`), `POST /api/route-matrix` (`TRAFFIC_UNAWARE`), and `POST /api/geocode` encoding, headers, validation, and no auto-retry on HTTP `429`.
 
 ## Commands
 

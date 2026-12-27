@@ -1,0 +1,433 @@
+package com.example.caotri.mapapplication
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.VisibleForTesting
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import com.example.caotri.mapapplication.ui.map.CameraTarget
+import com.example.caotri.mapapplication.ui.map.ListingItem
+import com.example.caotri.mapapplication.ui.map.MapsUiState
+import com.example.caotri.mapapplication.ui.map.PermissionDialogState
+import com.example.caotri.mapapplication.ui.navigation.AppNavHost
+import com.example.caotri.mapapplication.ui.navigation.ListingDetailRoute
+import com.example.caotri.mapapplication.ui.theme.MapAppTheme
+import com.google.android.gms.maps.MapsApiSettings
+import com.google.android.gms.maps.model.LatLng
+import java.util.concurrent.Executors
+
+class MapsActivity :
+    ComponentActivity(),
+    MatrixFinderListener,
+    GeocodingListener,
+    DirectionFinderListener {
+
+    private val locationExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val activeMatrixFinders = mutableListOf<MatrixFinder>()
+
+    private var uiState by mutableStateOf(MapsUiState())
+    private var lastLocation: Location? = null
+    private var activeRequests = 0
+    private var cameraRequestSeq = 0
+    private var permissionFlowStartedThisLaunch = false
+
+    private var geocodingTask: Geocoding? = null
+    private var directionFinderTask: DirectionFinder? = null
+
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val anyGranted = hasAnyLocationPermission(grants)
+        when {
+            anyGranted -> enableMyLocationIfPermitted()
+            shouldPromptOpenSettings(false, shouldShowLocationRationale()) -> {
+                uiState = uiState.copy(permissionDialog = PermissionDialogState.OPEN_SETTINGS)
+            }
+            else -> Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        // Register Google Maps Platform usage attribution ID before initializing the map.
+        MapsApiSettings.addInternalUsageAttributionId(applicationContext, "gmp_git_agentskills_v1")
+
+        setContent {
+            MapAppTheme {
+                AppNavHost(
+                    state = uiState,
+                    onFabClick = ::handleFabClick,
+                    onAllowPermission = {
+                        uiState = uiState.copy(permissionDialog = PermissionDialogState.NONE)
+                        launchLocationPermissionPrompt()
+                    },
+                    onDismissDialog = {
+                        val wasRationale = uiState.permissionDialog == PermissionDialogState.RATIONALE
+                        uiState = uiState.copy(permissionDialog = PermissionDialogState.NONE)
+                        if (wasRationale) {
+                            Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onOpenSettings = {
+                        uiState = uiState.copy(permissionDialog = PermissionDialogState.NONE)
+                        val settingsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.fromParts("package", packageName, null)
+                        }
+                        startActivity(settingsIntent)
+                    },
+                    onShareListing = ::shareListing,
+                    onRequestDirections = ::requestDirections
+                )
+            }
+        }
+
+        if (!isApiKeyConfigured()) {
+            Toast.makeText(this, R.string.missing_api_key, Toast.LENGTH_LONG).show()
+        }
+
+        if (hasFineOrCoarsePermission()) {
+            enableMyLocationIfPermitted()
+        } else if (!permissionFlowStartedThisLaunch) {
+            permissionFlowStartedThisLaunch = true
+            requestLocationWithRationale()
+        }
+
+        geocodingTask = Geocoding(this).also { it.execute() }
+    }
+
+    override fun onDestroy() {
+        locationExecutor.shutdownNow()
+        geocodingTask?.cancel()
+        directionFinderTask?.cancel()
+        activeMatrixFinders.forEach { it.cancel() }
+        activeMatrixFinders.clear()
+        super.onDestroy()
+    }
+
+    private fun isApiKeyConfigured(): Boolean {
+        val key = BuildConfig.MAPS_API_KEY
+        return key.isNotBlank() && key.trim() != "DEFAULT_API_KEY"
+    }
+
+    private fun showLoading() {
+        activeRequests++
+        if (!uiState.isLoading) {
+            uiState = uiState.copy(isLoading = true)
+        }
+    }
+
+    private fun hideLoading() {
+        activeRequests = (activeRequests - 1).coerceAtLeast(0)
+        if (activeRequests == 0 && uiState.isLoading) {
+            uiState = uiState.copy(isLoading = false)
+        }
+    }
+
+    private fun handleFabClick() {
+        if (uiState.listings.isEmpty()) {
+            Toast.makeText(this, R.string.geocoding_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!hasFineOrCoarsePermission()) {
+            requestLocationWithRationale()
+            return
+        }
+        val cached = lastLocation
+        if (cached != null) {
+            launchMatrixFinders(cached)
+            return
+        }
+        loadLastLocationAsync { location ->
+            if (location == null) {
+                Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show()
+                return@loadLastLocationAsync
+            }
+            lastLocation = location
+            launchMatrixFinders(location)
+        }
+    }
+
+    private fun launchMatrixFinders(origin: Location) {
+        val allPositions = uiState.listings.map { LatLng(it.latitude, it.longitude) }
+        var i = 0
+        while (i < allPositions.size) {
+            val end = (i + MATRIX_BATCH_SIZE).coerceAtMost(allPositions.size)
+            val finder = MatrixFinder(this, origin, ArrayList(allPositions.subList(i, end)), i)
+            activeMatrixFinders.add(finder)
+            finder.execute()
+            i += MATRIX_BATCH_SIZE
+        }
+    }
+
+    private fun hasFinePermission(): Boolean {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun hasCoarsePermission(): Boolean {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun hasFineOrCoarsePermission(): Boolean = hasFinePermission() || hasCoarsePermission()
+
+    private fun shouldShowLocationRationale(): Boolean {
+        return ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_FINE_LOCATION) ||
+            ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_COARSE_LOCATION)
+    }
+
+    private fun launchLocationPermissionPrompt() {
+        locationPermissionLauncher.launch(
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            )
+        )
+    }
+
+    private fun requestLocationWithRationale() {
+        if (shouldShowLocationRationale()) {
+            uiState = uiState.copy(permissionDialog = PermissionDialogState.RATIONALE)
+        } else {
+            launchLocationPermissionPrompt()
+        }
+    }
+
+    private fun enableMyLocationIfPermitted() {
+        if (!hasFineOrCoarsePermission()) {
+            return
+        }
+        uiState = uiState.copy(isMyLocationEnabled = true)
+        loadLastLocationAsync { location ->
+            lastLocation = location
+            if (location != null) {
+                cameraRequestSeq++
+                uiState = uiState.copy(
+                    cameraTarget = CameraTarget(
+                        latitude = location.latitude,
+                        longitude = location.longitude,
+                        zoom = 12f,
+                        requestId = cameraRequestSeq
+                    )
+                )
+            }
+        }
+    }
+
+    /**
+     * Queries LocationManager Binder IPC off the main thread to eliminate ANR risk
+     * during system_server contention, posting the result back onto the main Looper.
+     */
+    private fun loadLastLocationAsync(callback: (Location?) -> Unit) {
+        val hasFine = hasFinePermission()
+        val hasCoarse = hasCoarsePermission()
+        if (!hasFine && !hasCoarse) {
+            callback(null)
+            return
+        }
+        val appContext = applicationContext
+        locationExecutor.execute {
+            val resolved = readLastKnownLocation(appContext, hasFine, hasCoarse)
+            mainHandler.post {
+                if (isFinishing || isDestroyed) {
+                    return@post
+                }
+                callback(resolved)
+            }
+        }
+    }
+
+    private fun shareListing(route: ListingDetailRoute) {
+        val shareText = buildString {
+            if (route.title.isNotEmpty()) {
+                append(route.title)
+            }
+            val linkOrAddress = route.shareUrl?.takeIf { it.isNotEmpty() } ?: route.formattedAddress
+            if (linkOrAddress.isNotEmpty()) {
+                if (isNotEmpty()) {
+                    append('\n')
+                }
+                append(linkOrAddress)
+            }
+        }
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, shareText)
+        }
+        startActivity(Intent.createChooser(sendIntent, getString(R.string.share)))
+    }
+
+    private fun requestDirections(route: ListingDetailRoute) {
+        val currentLoc = lastLocation
+        if (currentLoc == null) {
+            Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val origin = "${currentLoc.latitude},${currentLoc.longitude}"
+        val destination = "${route.latitude},${route.longitude}"
+        directionFinderTask?.cancel()
+        directionFinderTask = DirectionFinder(this, origin, destination).also { it.execute() }
+    }
+
+    override fun onMatrixFinderStart() {
+        showLoading()
+    }
+
+    override fun onMatrixFinderSuccess(routes: MutableList<Route>?, offset: Int) {
+        if (isFinishing || isDestroyed) {
+            return
+        }
+        hideLoading()
+        if (routes.isNullOrEmpty()) {
+            Toast.makeText(this, R.string.matrix_empty, Toast.LENGTH_LONG).show()
+            return
+        }
+        val updated = uiState.listings.toMutableList()
+        var changed = false
+        for (i in routes.indices) {
+            val route = routes[i]
+            val index = i + offset
+            if (route?.distance == null || route.duration == null || index >= updated.size) {
+                continue
+            }
+            val snippet = "Distance: ${route.distance.text}\nDuration: ${route.duration.text}"
+            updated[index] = updated[index].copy(routeDetail = snippet)
+            changed = true
+        }
+        if (changed) {
+            uiState = uiState.copy(listings = updated)
+        }
+    }
+
+    override fun onGeocodingStart() {
+        showLoading()
+    }
+
+    override fun onGeocodingSuccess(infoLocations: ArrayList<InfoLocation>?) {
+        if (isFinishing || isDestroyed) {
+            return
+        }
+        hideLoading()
+        if (infoLocations.isNullOrEmpty()) {
+            Toast.makeText(this, R.string.geocoding_empty, Toast.LENGTH_LONG).show()
+            return
+        }
+        val items = infoLocations.mapIndexedNotNull { idx, info ->
+            val latLng = info?.latLng ?: return@mapIndexedNotNull null
+            ListingItem(
+                index = idx,
+                title = info.title.orEmpty(),
+                cost = info.cost.orEmpty(),
+                areas = info.areas.orEmpty(),
+                formattedAddress = info.format_address.orEmpty(),
+                address = info.address.orEmpty(),
+                detail = info.detail.orEmpty(),
+                shareUrl = info.url,
+                latitude = latLng.latitude,
+                longitude = latLng.longitude,
+                routeDetail = info.route
+            )
+        }
+        uiState = uiState.copy(listings = items)
+    }
+
+    override fun onDirectionFinderStart() {
+        showLoading()
+        if (uiState.polylinePoints.isNotEmpty()) {
+            uiState = uiState.copy(polylinePoints = emptyList())
+        }
+    }
+
+    override fun onDirectionFinderSuccess(routes: MutableList<Route>?) {
+        if (isFinishing || isDestroyed) {
+            return
+        }
+        hideLoading()
+        if (routes.isNullOrEmpty()) {
+            Toast.makeText(this, R.string.direction_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val points = buildList {
+            for (route in routes) {
+                if (route?.points != null) {
+                    addAll(route.points)
+                }
+            }
+        }
+        if (points.isNotEmpty()) {
+            uiState = uiState.copy(polylinePoints = points)
+        }
+    }
+
+    companion object {
+        // Safe under both TRAFFIC_UNAWARE (625 max elements) and TRANSIT (100 max elements).
+        const val MATRIX_BATCH_SIZE = 100
+
+        @JvmStatic
+        @VisibleForTesting
+        fun shouldPromptOpenSettings(anyGranted: Boolean, shouldShowRationale: Boolean): Boolean {
+            return !anyGranted && !shouldShowRationale
+        }
+
+        @JvmStatic
+        @VisibleForTesting
+        fun hasAnyLocationPermission(grants: Map<String, Boolean>?): Boolean {
+            if (grants.isNullOrEmpty()) {
+                return false
+            }
+            return grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        }
+
+        @JvmStatic
+        @VisibleForTesting
+        fun selectBestLocation(gpsLoc: Location?, netLoc: Location?): Location? {
+            if (gpsLoc != null && netLoc != null) {
+                return if (gpsLoc.accuracy <= netLoc.accuracy) gpsLoc else netLoc
+            }
+            return gpsLoc ?: netLoc
+        }
+
+        private fun readLastKnownLocation(context: Context, hasFine: Boolean, hasCoarse: Boolean): Location? {
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+            var gpsLoc: Location? = null
+            var netLoc: Location? = null
+            // Guard GPS_PROVIDER and NETWORK_PROVIDER separately so coarse-only grants still fall back to network.
+            if (hasFine && lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                gpsLoc = try {
+                    lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                } catch (_: SecurityException) {
+                    null
+                }
+            }
+            if (hasCoarse && lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                netLoc = try {
+                    lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                } catch (_: SecurityException) {
+                    null
+                }
+            }
+            return selectBestLocation(gpsLoc, netLoc)
+        }
+    }
+}
