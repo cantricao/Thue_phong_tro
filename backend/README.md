@@ -25,6 +25,8 @@ npm start
 ROUTES_PROXY_BASE_URL=https://your-proxy.example.com
 ```
 
+> **Privacy:** `server.mjs` does not log, store, or share user coordinates beyond forwarding requests to Google Maps Platform APIs. When deploying behind a reverse proxy or load balancer, ensure request-body logging is disabled so client coordinates are not retained in logs.
+>
 > **Note:** For production, deploy behind HTTPS, add client authentication / rate limiting, and verify compliance with the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentskills_v1) including [Prohibited Territories](https://cloud.google.com/maps-platform/terms/maps-prohibited-territories?utm_campaign=gmp_git_agentskills_v1).
 
 ## Test

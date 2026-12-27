@@ -206,11 +206,8 @@ class MapsActivity :
     }
 
     private fun requestLocationWithRationale() {
-        if (shouldShowLocationRationale()) {
-            uiState = uiState.copy(permissionDialog = PermissionDialogState.RATIONALE)
-        } else {
-            launchLocationPermissionPrompt()
-        }
+        // Always present prominent disclosure (including off-device proxy transmission) before the system prompt.
+        uiState = uiState.copy(permissionDialog = PermissionDialogState.RATIONALE)
     }
 
     private fun enableMyLocationIfPermitted() {

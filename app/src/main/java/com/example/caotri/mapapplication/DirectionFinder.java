@@ -65,7 +65,7 @@ public class DirectionFinder {
         String requestKey = originPoint.latitude + "," + originPoint.longitude
                 + "->" + destinationPoint.latitude + "," + destinationPoint.longitude;
         if (FAILED_REQUEST_KEYS.contains(requestKey)) {
-            Log.w(TAG, "Skipping previously failed Routes request (400/403/429 latch): " + requestKey);
+            Log.w(TAG, "Skipping previously failed Routes request (400/403/429 latch).");
             listener.onDirectionFinderSuccess(Collections.emptyList());
             executor.shutdown();
             return;
