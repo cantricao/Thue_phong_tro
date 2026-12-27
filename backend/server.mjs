@@ -184,7 +184,7 @@ export function createProxyServer({
           origin: toWaypoint(payload.origin),
           destination: toWaypoint(payload.destination),
           travelMode,
-          routingPreference: travelMode === 'DRIVE' || travelMode === 'TWO_WHEELER' ? 'TRAFFIC_AWARE' : undefined,
+          routingPreference: travelMode === 'DRIVE' || travelMode === 'TWO_WHEELER' ? 'TRAFFIC_UNAWARE' : undefined,
           computeAlternativeRoutes: false,
           units: 'METRIC',
         };
@@ -215,7 +215,7 @@ export function createProxyServer({
         origins: [{ waypoint: toWaypoint(payload.origin) }],
         destinations: payload.destinations.map((dest) => ({ waypoint: toWaypoint(dest) })),
         travelMode,
-        routingPreference: travelMode === 'DRIVE' || travelMode === 'TWO_WHEELER' ? 'TRAFFIC_AWARE' : undefined,
+        routingPreference: travelMode === 'DRIVE' || travelMode === 'TWO_WHEELER' ? 'TRAFFIC_UNAWARE' : undefined,
       };
       const result = await callGoogleMapsApi(COMPUTE_ROUTE_MATRIX_URL, {
         fieldMask: MATRIX_FIELD_MASK,

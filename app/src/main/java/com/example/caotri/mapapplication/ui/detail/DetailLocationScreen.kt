@@ -72,7 +72,7 @@ fun DetailLocationScreen(
         topBar = {
             LargeTopAppBar(
                 title = { Text(text = state.title) },
-                colors = TopAppBarDefaults.largeTopAppBarColors(
+                colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     scrolledContainerColor = MaterialTheme.colorScheme.primary,
                     titleContentColor = MaterialTheme.colorScheme.onPrimary

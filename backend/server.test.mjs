@@ -60,13 +60,16 @@ test('POST /api/routes forwards request with required Routes API headers and fie
     assert.equal(calls[0].init.headers['X-Goog-Api-Key'], 'test-server-key');
     assert.equal(calls[0].init.headers['X-Goog-FieldMask'], ROUTES_FIELD_MASK);
     assert.equal(calls[0].init.headers['X-Goog-Maps-Solution-ID'], SOLUTION_ID);
+    assert.equal(JSON.parse(calls[0].init.body).routingPreference, 'TRAFFIC_UNAWARE');
   });
 });
 
 test('POST /api/route-matrix validates coordinates and does not retry on HTTP 429', async () => {
   let callCount = 0;
+  let lastBody = null;
   const fetchImpl = async (url, init) => {
     callCount += 1;
+    lastBody = JSON.parse(init.body);
     assert.equal(url, COMPUTE_ROUTE_MATRIX_URL);
     assert.equal(init.headers['X-Goog-FieldMask'], MATRIX_FIELD_MASK);
     return new Response(JSON.stringify({ error: { message: 'Quota exceeded' } }), { status: 429 });
@@ -91,6 +94,7 @@ test('POST /api/route-matrix validates coordinates and does not retry on HTTP 42
     });
     assert.equal(quotaRes.status, 429);
     assert.equal(callCount, 1);
+    assert.equal(lastBody.routingPreference, 'TRAFFIC_UNAWARE');
   });
 });
 

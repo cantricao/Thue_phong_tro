@@ -11,6 +11,9 @@ import com.example.caotri.mapapplication.ui.detail.DetailLocationScreen
 import com.example.caotri.mapapplication.ui.detail.DetailLocationUiState
 import com.example.caotri.mapapplication.ui.detail.formatAreaText
 import com.example.caotri.mapapplication.ui.theme.MapAppTheme
+import android.os.Parcel
+import com.example.caotri.mapapplication.ui.navigation.ListingDetailRoute
+import com.example.caotri.mapapplication.ui.navigation.MapRoute
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -67,5 +70,42 @@ class DetailLocationComposeTest {
         assertEquals("25m2", formatted.text)
         assertEquals(1, formatted.spanStyles.size)
         assertEquals("2", formatted.text.substring(formatted.spanStyles[0].start, formatted.spanStyles[0].end))
+    }
+
+    @Test
+    fun navigationRoutesParcelRoundTripAndMatrixBatchSize() {
+        val mapParcel = Parcel.obtain()
+        try {
+            MapRoute.writeToParcel(mapParcel, 0)
+            mapParcel.setDataPosition(0)
+            assertEquals(MapRoute, MapRoute.CREATOR.createFromParcel(mapParcel))
+        } finally {
+            mapParcel.recycle()
+        }
+
+        val original = ListingDetailRoute(
+            index = 3,
+            title = "Phòng trọ",
+            cost = "3.5M",
+            areas = "25m2",
+            formattedAddress = "123 Đường 3/2",
+            address = "Quận 10",
+            detail = "Có ban công",
+            shareUrl = "https://example.com/1",
+            latitude = 10.77,
+            longitude = 106.69,
+            routeDetail = "Distance: 1.2 km\nDuration: 4 min"
+        )
+        val detailParcel = Parcel.obtain()
+        try {
+            original.writeToParcel(detailParcel, 0)
+            detailParcel.setDataPosition(0)
+            val restored = ListingDetailRoute.CREATOR.createFromParcel(detailParcel)
+            assertEquals(original, restored)
+        } finally {
+            detailParcel.recycle()
+        }
+
+        assertEquals(100, MapsActivity.MATRIX_BATCH_SIZE)
     }
 }
