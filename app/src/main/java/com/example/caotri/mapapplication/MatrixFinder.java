@@ -1,11 +1,11 @@
 package com.example.caotri.mapapplication;
 
 import android.location.Location;
-import android.os.AsyncTask;
-import android.support.annotation.NonNull;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
 
 import com.google.android.gms.maps.model.LatLng;
-import com.google.android.gms.maps.model.Marker;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -16,137 +16,145 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.UnsupportedEncodingException;
-import java.net.MalformedURLException;
+import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-/**
- * Created by Cao Tri on 23-Jun-16.
- */
 public class MatrixFinder {
-    private static final String DIRECTION_URL_API = "https://maps.googleapis.com/maps/api/distancematrix/json?origins=";
-    private static final String GOOGLE_API_KEY = "AIzaSyAhHlh_zrKR0vM2Qs5JRAbJqKRCE6wtqo8";
-    private MatrixFinderListener listener;
-    private Location origin;
-    private List<Marker> destination;
-    private List<Route> routes = new ArrayList<>();
-    private int j;
+    private static final String TAG = "MatrixFinder";
+    // NOTE: Legacy Distance Matrix API endpoint. Migrate to Routes API
+    // (POST https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix)
+    // behind a server-side proxy for production apps so API keys are never shipped inside APKs.
+    private static final String MATRIX_URL_API = "https://maps.googleapis.com/maps/api/distancematrix/json?origins=";
+    private static final int TIMEOUT_MS = 10_000;
 
-    public MatrixFinder(MatrixFinderListener listener, Location origin, List<Marker> destination, int i) {
+    private final MatrixFinderListener listener;
+    private final Location origin;
+    private final List<LatLng> destinations;
+    private final int offset;
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    public MatrixFinder(MatrixFinderListener listener, Location origin, List<LatLng> destinations, int offset) {
         this.listener = listener;
         this.origin = origin;
-        this.destination = destination;
-        this.j = i;
+        this.destinations = new ArrayList<>(destinations);
+        this.offset = offset;
     }
 
-    public void execute() throws UnsupportedEncodingException {
+    public void execute() {
         listener.onMatrixFinderStart();
-        new DownloadRawData().execute(createUrl());
+        if (!hasConfiguredApiKey() || origin == null || destinations.isEmpty()) {
+            Log.w(TAG, "Skipping Distance Matrix request: missing MAPS_API_KEY, origin, or destinations.");
+            listener.onMatrixFinderSuccess(Collections.emptyList(), offset);
+            executor.shutdown();
+            return;
+        }
+        executor.execute(() -> {
+            List<Route> routes = Collections.emptyList();
+            try {
+                String raw = fetchUrl(createUrl());
+                if (raw != null) {
+                    routes = parseJson(raw);
+                }
+            } catch (IOException | JSONException e) {
+                Log.e(TAG, "Failed to fetch or parse distance matrix", e);
+            }
+            List<Route> finalRoutes = routes;
+            mainHandler.post(() -> listener.onMatrixFinderSuccess(finalRoutes, offset));
+            executor.shutdown();
+        });
+    }
+
+    public void cancel() {
+        executor.shutdownNow();
+    }
+
+    private boolean hasConfiguredApiKey() {
+        String key = BuildConfig.MAPS_API_KEY;
+        return key != null && !key.trim().isEmpty() && !"DEFAULT_API_KEY".equals(key.trim());
     }
 
     private String createUrl() throws UnsupportedEncodingException {
-        String sOrigin = String.valueOf(origin.getLatitude() + "," + origin.getLongitude());
-        String urlOrigin = URLEncoder.encode(sOrigin, "utf-8");// chuyển string sang Url
-        String sDestination = String.valueOf(destination.get(0).getPosition().latitude + "," + destination.get(0).getPosition().longitude);
-        for (int i = 1; i < destination.size(); i++) {
-            sDestination += String.valueOf("|" + destination.get(i).getPosition().latitude + "," + destination.get(i).getPosition().longitude);
+        String sOrigin = origin.getLatitude() + "," + origin.getLongitude();
+        String urlOrigin = URLEncoder.encode(sOrigin, StandardCharsets.UTF_8.name());
+        StringBuilder sDestination = new StringBuilder();
+        for (int i = 0; i < destinations.size(); i++) {
+            if (i > 0) {
+                sDestination.append('|');
+            }
+            LatLng point = destinations.get(i);
+            sDestination.append(point.latitude).append(',').append(point.longitude);
         }
-        //String sDestination = encode(destination);
-        String urlDestination = URLEncoder.encode(sDestination, "utf-8");
-        return DIRECTION_URL_API + urlOrigin + "&destinations=" + urlDestination + "&key=" + GOOGLE_API_KEY;
+        String urlDestination = URLEncoder.encode(sDestination.toString(), StandardCharsets.UTF_8.name());
+        return MATRIX_URL_API + urlOrigin + "&destinations=" + urlDestination + "&key=" + BuildConfig.MAPS_API_KEY;
     }
 
-  /*  @NonNull
-    public static String encode(final List<LatLng> path) {
-        long lastLat = 0;
-        long lastLng = 0;
-
-        final StringBuffer result = new StringBuffer();
-
-        for (final LatLng point : path) {
-            long lat = Math.round(point.latitude * 1e5);
-            long lng = Math.round(point.longitude * 1e5);
-
-            long dLat = lat - lastLat;
-            long dLng = lng - lastLng;
-
-            encode(dLat, result);
-            encode(dLng, result);
-
-            lastLat = lat;
-            lastLng = lng;
-        }
-        return result.toString();
-    }
-
-    private static void encode(long v, StringBuffer result) {
-        v = v < 0 ? ~(v << 1) : v << 1;
-        while (v >= 0x20) {
-            result.append(Character.toChars((int) ((0x20 | (v & 0x1f)) + 63)));
-            v >>= 5;
-        }
-        result.append(Character.toChars((int) (v + 63)));
-    }*/
-
-    private class DownloadRawData extends AsyncTask<String, Void, String> {
-
-        @Override
-        protected String doInBackground(String... params) {
-            String link = params[0];
-            try {
-                URL url = new URL(link);
-                InputStream is = url.openConnection().getInputStream();
-                StringBuffer buffer = new StringBuffer();
-                BufferedReader reader = new BufferedReader(new InputStreamReader(is));
-
+    private String fetchUrl(String link) throws IOException {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(link);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(TIMEOUT_MS);
+            conn.setReadTimeout(TIMEOUT_MS);
+            conn.setRequestMethod("GET");
+            int code = conn.getResponseCode();
+            // Do not automatically retry 400/403/429 responses.
+            if (code != HttpURLConnection.HTTP_OK) {
+                Log.w(TAG, "Distance Matrix HTTP status: " + code);
+                return null;
+            }
+            try (InputStream is = conn.getInputStream();
+                 BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                StringBuilder buffer = new StringBuilder();
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    buffer.append(line + "\n");
+                    buffer.append(line).append('\n');
                 }
                 return buffer.toString();
-            } catch (MalformedURLException e) {
-                e.printStackTrace();
-            } catch (IOException e) {
-                e.printStackTrace();
             }
-            return null;
-        }
-        @Override
-        protected void onPostExecute(String res) {
-            try {
-                parseJSon(res);
-            } catch (JSONException e) {
-                e.printStackTrace();
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
             }
         }
     }
 
-    private void parseJSon(String data) throws  JSONException {
-        if (data == null)
-            return;
+    private List<Route> parseJson(String data) throws JSONException {
+        List<Route> routes = new ArrayList<>();
         JSONObject jsonData = new JSONObject(data);
-        String OK = new String("OK");
-        if (jsonData.getString("status").compareTo(OK) != 0)
-            return;
-        JSONArray jsonDes = jsonData.getJSONArray("destination_addresses");
-        JSONArray jsonRows = jsonData.getJSONArray("rows");
-        JSONObject jsonRow= jsonRows.getJSONObject(0);
-        JSONArray jsonElements = jsonRow.getJSONArray("elements");
+        if (!"OK".equals(jsonData.optString("status"))) {
+            return routes;
+        }
+        JSONArray jsonRows = jsonData.optJSONArray("rows");
+        if (jsonRows == null || jsonRows.length() == 0) {
+            return routes;
+        }
+        JSONObject jsonRow = jsonRows.getJSONObject(0);
+        JSONArray jsonElements = jsonRow.optJSONArray("elements");
+        if (jsonElements == null) {
+            return routes;
+        }
         for (int i = 0; i < jsonElements.length(); i++) {
             JSONObject jsonRoute = jsonElements.getJSONObject(i);
+            if (!"OK".equals(jsonRoute.optString("status"))) {
+                // Keep index alignment with destinations list when a single element fails.
+                routes.add(null);
+                continue;
+            }
             Route route = new Route();
-            if (jsonRoute.getString("status").compareTo(OK) != 0)
-                return;
             JSONObject jsonDuration = jsonRoute.getJSONObject("duration");
             JSONObject jsonDistance = jsonRoute.getJSONObject("distance");
             route.distance = new Distance(jsonDistance.getString("text"), jsonDistance.getInt("value"));
             route.duration = new Duration(jsonDuration.getString("text"), jsonDuration.getInt("value"));
             routes.add(route);
         }
-        listener.onMatrixFinderSuccess(routes,j);
+        return routes;
     }
 }

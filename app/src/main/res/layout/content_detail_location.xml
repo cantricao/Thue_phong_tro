@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<android.support.v4.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
@@ -7,115 +7,123 @@
     app:layout_behavior="@string/appbar_scrolling_view_behavior"
     tools:context="com.example.caotri.mapapplication.DetailLocation"
     tools:showIn="@layout/activity_detail_location">
+
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical">
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="@dimen/text_margin">
 
-        <LinearLayout
+        <Button
+            android:id="@+id/share_button"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:orientation="horizontal">
-        <com.facebook.share.widget.LikeView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:id="@+id/like_view"/>
-        <com.facebook.share.widget.ShareButton
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:id="@+id/fb_share_button"/>
-            </LinearLayout>
+            android:text="@string/share" />
+
         <TextView
-            android:textSize="16sp"
-            android:layout_margin="@dimen/text_margin"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/text_margin"
+            android:text="Tiêu đề"
             android:textColor="#FF0000"
-            android:text="Tiêu đề"/>
+            android:textSize="16sp" />
+
         <TextView
-            android:textSize="16sp"
+            android:id="@+id/Title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textColor="#0000FF"
-            android:id="@+id/Title" />
+            android:textSize="16sp" />
+
         <TextView
-            android:textSize="16sp"
-            android:layout_margin="@dimen/text_margin"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/text_margin"
+            android:text="Giá phòng"
             android:textColor="#FF0000"
-            android:text="Giá phòng"/>
+            android:textSize="16sp" />
+
         <TextView
-            android:textSize="16sp"
+            android:id="@+id/Cost"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textColor="#0000FF"
-            android:id="@+id/Cost" />
+            android:textSize="16sp" />
+
         <TextView
-            android:textSize="16sp"
-            android:layout_margin="@dimen/text_margin"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/text_margin"
+            android:text="Diện tích"
             android:textColor="#FF0000"
-            android:text="Diện tích"/>
+            android:textSize="16sp" />
+
         <TextView
-            android:textSize="16sp"
+            android:id="@+id/Areas"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textColor="#0000FF"
-            android:id="@+id/Areas"/>
+            android:textSize="16sp" />
+
         <TextView
-            android:textSize="16sp"
-            android:layout_margin="@dimen/text_margin"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/text_margin"
+            android:text="Địa chỉ chuẩn"
             android:textColor="#FF0000"
-            android:text="Địa chỉ chuẩn"/>
+            android:textSize="16sp" />
+
         <TextView
-            android:textSize="16sp"
+            android:id="@+id/FormatAddress"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textColor="#0000FF"
-            android:id="@+id/FormatAddress"/>
+            android:textSize="16sp" />
+
         <TextView
-            android:textSize="16sp"
-            android:layout_margin="@dimen/text_margin"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/text_margin"
+            android:text="Địa chỉ"
             android:textColor="#FF0000"
-            android:text="Địa chỉ"/>
+            android:textSize="16sp" />
+
         <TextView
-            android:textSize="16sp"
+            android:id="@+id/Address"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textColor="#0000FF"
-            android:id="@+id/Address"/>
+            android:textSize="16sp" />
+
         <TextView
-            android:textSize="16sp"
-            android:layout_margin="@dimen/text_margin"
+            android:id="@+id/route"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/text_margin"
             android:textColor="#FF0000"
-            android:id="@+id/route"/>
+            android:textSize="16sp" />
+
         <TextView
-            android:textSize="16sp"
+            android:id="@+id/route_detail"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textColor="#0000FF"
-            android:id="@+id/route_detail"/>
+            android:textSize="16sp" />
+
         <TextView
-            android:textSize="16sp"
-            android:layout_margin="@dimen/text_margin"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/text_margin"
+            android:text="Mô tả thêm"
             android:textColor="#FF0000"
-            android:text="Mô tả thêm"/>
+            android:textSize="16sp" />
+
         <TextView
-            android:textSize="16sp"
+            android:id="@+id/Detail"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textColor="#0000FF"
-            android:id="@+id/Detail"/>
+            android:textSize="16sp" />
     </LinearLayout>
 
-</android.support.v4.widget.NestedScrollView>
+</androidx.core.widget.NestedScrollView>
