@@ -3,7 +3,6 @@ package com.example.caotri.mapapplication;
 import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
@@ -55,8 +54,6 @@ public class MapsActivity extends AppCompatActivity implements
         DirectionFinderListener {
 
     private static final int MATRIX_BATCH_SIZE = 23;
-    private static final String PREFS_NAME = "location_permission_prefs";
-    private static final String KEY_LOCATION_PROMPTED = "location_prompted_once";
     public static final int RESULT_SHOW_DIRECTIONS = 2;
 
     private GoogleMap mMap;
@@ -86,18 +83,21 @@ public class MapsActivity extends AppCompatActivity implements
     private final ActivityResultLauncher<String[]> locationPermissionLauncher = registerForActivityResult(
             new ActivityResultContracts.RequestMultiplePermissions(),
             grants -> {
-                if (hasAnyLocationPermission(grants)) {
+                boolean anyGranted = hasAnyLocationPermission(grants);
+                if (anyGranted) {
                     enableMyLocationIfPermitted();
+                } else if (shouldPromptOpenSettings(false, shouldShowLocationRationale())) {
+                    showOpenSettingsDialog();
                 } else {
-                    boolean showRationale = shouldShowLocationRationale();
-                    if (!showRationale && hasPreviouslyPromptedForLocation()) {
-                        showOpenSettingsDialog();
-                    } else {
-                        Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show();
-                    }
+                    Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show();
                 }
             }
     );
+
+    @VisibleForTesting
+    static boolean shouldPromptOpenSettings(boolean anyGranted, boolean shouldShowRationale) {
+        return !anyGranted && !shouldShowRationale;
+    }
 
     @VisibleForTesting
     static boolean hasAnyLocationPermission(@Nullable Map<String, Boolean> grants) {
@@ -244,18 +244,7 @@ public class MapsActivity extends AppCompatActivity implements
                 || ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_COARSE_LOCATION);
     }
 
-    private boolean hasPreviouslyPromptedForLocation() {
-        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        return prefs.getBoolean(KEY_LOCATION_PROMPTED, false);
-    }
-
-    private void markLocationPrompted() {
-        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        prefs.edit().putBoolean(KEY_LOCATION_PROMPTED, true).apply();
-    }
-
     private void launchLocationPermissionPrompt() {
-        markLocationPrompted();
         locationPermissionLauncher.launch(new String[]{
                 Manifest.permission.ACCESS_FINE_LOCATION,
                 Manifest.permission.ACCESS_COARSE_LOCATION
@@ -271,8 +260,6 @@ public class MapsActivity extends AppCompatActivity implements
                     .setNegativeButton(R.string.cancel, (dialog, which) ->
                             Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show())
                     .show();
-        } else if (hasPreviouslyPromptedForLocation()) {
-            showOpenSettingsDialog();
         } else {
             launchLocationPermissionPrompt();
         }
