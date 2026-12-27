@@ -7,8 +7,6 @@ import android.util.Log;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 
-import com.google.android.gms.maps.model.LatLng;
-
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -31,8 +29,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Fetches route directions via the backend Routes API v2 proxy (POST /api/routes),
- * keeping server-side API keys out of the Android APK.
+ * Fetches route directions via the open-source backend proxy (POST /api/routes -> OSRM),
+ * with no paid API keys required.
  */
 public class DirectionFinder {
     private static final String TAG = "DirectionFinder";
@@ -54,8 +52,8 @@ public class DirectionFinder {
     public void execute() {
         listener.onDirectionFinderStart();
         String baseUrl = getProxyBaseUrl();
-        LatLng originPoint = parseLatLng(origin);
-        LatLng destinationPoint = parseLatLng(destination);
+        GeoPoint originPoint = parseGeoPoint(origin);
+        GeoPoint destinationPoint = parseGeoPoint(destination);
         if (baseUrl == null || originPoint == null || destinationPoint == null) {
             Log.w(TAG, "Skipping Routes request: missing ROUTES_PROXY_BASE_URL or valid coordinates.");
             listener.onDirectionFinderSuccess(Collections.emptyList());
@@ -79,7 +77,7 @@ public class DirectionFinder {
                     routes = parseRoutesResponse(raw);
                 }
             } catch (IOException | JSONException e) {
-                Log.e(TAG, "Failed to fetch or parse Routes API response", e);
+                Log.e(TAG, "Failed to fetch or parse routing proxy response", e);
             }
             List<Route> finalRoutes = routes;
             mainHandler.post(() -> listener.onDirectionFinderSuccess(finalRoutes));
@@ -113,7 +111,7 @@ public class DirectionFinder {
     }
 
     @Nullable
-    static LatLng parseLatLng(@Nullable String value) {
+    static GeoPoint parseGeoPoint(@Nullable String value) {
         if (value == null) {
             return null;
         }
@@ -127,21 +125,21 @@ public class DirectionFinder {
             if (!Double.isFinite(lat) || !Double.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
                 return null;
             }
-            return new LatLng(lat, lng);
+            return new GeoPoint(lat, lng);
         } catch (NumberFormatException e) {
             return null;
         }
     }
 
-    static JSONObject buildRequestPayload(LatLng origin, LatLng destination, String travelMode) throws JSONException {
+    static JSONObject buildRequestPayload(GeoPoint origin, GeoPoint destination, String travelMode) throws JSONException {
         JSONObject payload = new JSONObject();
-        payload.put("origin", toLatLngJson(origin));
-        payload.put("destination", toLatLngJson(destination));
+        payload.put("origin", toGeoPointJson(origin));
+        payload.put("destination", toGeoPointJson(destination));
         payload.put("travelMode", travelMode);
         return payload;
     }
 
-    static JSONObject toLatLngJson(LatLng point) throws JSONException {
+    static JSONObject toGeoPointJson(GeoPoint point) throws JSONException {
         JSONObject obj = new JSONObject();
         obj.put("latitude", point.latitude);
         obj.put("longitude", point.longitude);
@@ -247,13 +245,13 @@ public class DirectionFinder {
         return minutes == 0 ? hours + " h" : hours + " h " + minutes + " min";
     }
 
-    static List<LatLng> decodePolyLine(final String poly) {
+    static List<GeoPoint> decodePolyLine(final String poly) {
         if (poly == null || poly.isEmpty()) {
             return Collections.emptyList();
         }
         int len = poly.length();
         int index = 0;
-        List<LatLng> decoded = new ArrayList<>();
+        List<GeoPoint> decoded = new ArrayList<>();
         int lat = 0;
         int lng = 0;
 
@@ -285,7 +283,7 @@ public class DirectionFinder {
             int dlng = ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
             lng += dlng;
 
-            decoded.add(new LatLng(lat / 100000d, lng / 100000d));
+            decoded.add(new GeoPoint(lat / 100000d, lng / 100000d));
         }
         return decoded;
     }

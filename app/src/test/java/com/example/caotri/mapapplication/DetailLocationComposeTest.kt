@@ -106,6 +106,6 @@ class DetailLocationComposeTest {
             detailParcel.recycle()
         }
 
-        assertEquals(100, MapsActivity.MATRIX_BATCH_SIZE)
+        assertEquals(50, MapsActivity.MATRIX_BATCH_SIZE)
     }
 }

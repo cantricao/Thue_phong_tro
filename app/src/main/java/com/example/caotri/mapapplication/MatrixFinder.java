@@ -7,8 +7,6 @@ import android.util.Log;
 
 import androidx.annotation.VisibleForTesting;
 
-import com.google.android.gms.maps.model.LatLng;
-
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -30,8 +28,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Computes route matrices via the backend Routes API v2 proxy (POST /api/route-matrix),
- * keeping server-side API keys out of the Android APK.
+ * Computes distance/duration matrices via the open-source backend proxy (POST /api/route-matrix -> OSRM table API),
+ * with no paid API keys required.
  */
 public class MatrixFinder {
     private static final String TAG = "MatrixFinder";
@@ -40,12 +38,12 @@ public class MatrixFinder {
 
     private final MatrixFinderListener listener;
     private final Location origin;
-    private final List<LatLng> destinations;
+    private final List<GeoPoint> destinations;
     private final int offset;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
-    public MatrixFinder(MatrixFinderListener listener, Location origin, List<LatLng> destinations, int offset) {
+    public MatrixFinder(MatrixFinderListener listener, Location origin, List<GeoPoint> destinations, int offset) {
         this.listener = listener;
         this.origin = origin;
         this.destinations = new ArrayList<>(destinations);
@@ -71,13 +69,13 @@ public class MatrixFinder {
         executor.execute(() -> {
             List<Route> routes = Collections.emptyList();
             try {
-                JSONObject payload = buildRequestPayload(new LatLng(origin.getLatitude(), origin.getLongitude()), destinations, "DRIVE");
+                JSONObject payload = buildRequestPayload(new GeoPoint(origin.getLatitude(), origin.getLongitude()), destinations, "DRIVE");
                 String raw = postJson(baseUrl + "/api/route-matrix", payload, requestKey);
                 if (raw != null) {
                     routes = parseRouteMatrixResponse(raw, destinations.size());
                 }
             } catch (IOException | JSONException e) {
-                Log.e(TAG, "Failed to fetch or parse Route Matrix API response", e);
+                Log.e(TAG, "Failed to fetch or parse Route Matrix proxy response", e);
             }
             List<Route> finalRoutes = routes;
             mainHandler.post(() -> listener.onMatrixFinderSuccess(finalRoutes, offset));
@@ -94,21 +92,21 @@ public class MatrixFinder {
         FAILED_REQUEST_KEYS.clear();
     }
 
-    private static String buildRequestKey(Location origin, List<LatLng> destinations) {
+    private static String buildRequestKey(Location origin, List<GeoPoint> destinations) {
         StringBuilder sb = new StringBuilder();
         sb.append(origin.getLatitude()).append(',').append(origin.getLongitude()).append("->");
-        for (LatLng dest : destinations) {
+        for (GeoPoint dest : destinations) {
             sb.append(dest.latitude).append(',').append(dest.longitude).append('|');
         }
         return sb.toString();
     }
 
-    static JSONObject buildRequestPayload(LatLng origin, List<LatLng> destinations, String travelMode) throws JSONException {
+    static JSONObject buildRequestPayload(GeoPoint origin, List<GeoPoint> destinations, String travelMode) throws JSONException {
         JSONObject payload = new JSONObject();
-        payload.put("origin", DirectionFinder.toLatLngJson(origin));
+        payload.put("origin", DirectionFinder.toGeoPointJson(origin));
         JSONArray destArray = new JSONArray();
-        for (LatLng point : destinations) {
-            destArray.put(DirectionFinder.toLatLngJson(point));
+        for (GeoPoint point : destinations) {
+            destArray.put(DirectionFinder.toGeoPointJson(point));
         }
         payload.put("destinations", destArray);
         payload.put("travelMode", travelMode);
@@ -157,8 +155,7 @@ public class MatrixFinder {
     }
 
     /**
-     * Routes API computeRouteMatrix returns an array whose elements may be out of order.
-     * Map each result back using destinationIndex so alignment with destinationMarkers holds.
+     * Maps each matrix entry back using destinationIndex so alignment with listing items holds.
      */
     @VisibleForTesting
     static List<Route> parseRouteMatrixResponse(String data, int destinationCount) throws JSONException {

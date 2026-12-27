@@ -30,8 +30,6 @@ import com.example.caotri.mapapplication.ui.map.PermissionDialogState
 import com.example.caotri.mapapplication.ui.navigation.AppNavHost
 import com.example.caotri.mapapplication.ui.navigation.ListingDetailRoute
 import com.example.caotri.mapapplication.ui.theme.MapAppTheme
-import com.google.android.gms.maps.MapsApiSettings
-import com.google.android.gms.maps.model.LatLng
 import java.util.concurrent.Executors
 
 class MapsActivity :
@@ -69,9 +67,6 @@ class MapsActivity :
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Register Google Maps Platform usage attribution ID before initializing the map.
-        MapsApiSettings.addInternalUsageAttributionId(applicationContext, "gmp_git_agentskills_v1")
-
         setContent {
             MapAppTheme {
                 AppNavHost(
@@ -103,11 +98,7 @@ class MapsActivity :
             }
         }
 
-        if (!isApiKeyConfigured()) {
-            Toast.makeText(this, R.string.missing_api_key, Toast.LENGTH_LONG).show()
-        }
-
-        // Enable MyLocation immediately if approximate or session-precise access is already granted;
+        // Enable LocationComponent immediately if approximate or session-precise access is already granted;
         // otherwise keep the system LocationButton visible on the map instead of blocking launch.
         if (hasFineOrCoarsePermission()) {
             enableMyLocationIfPermitted()
@@ -124,7 +115,8 @@ class MapsActivity :
         if (uiState.hasPreciseLocation != hasFine || uiState.isMyLocationEnabled != hasAny) {
             uiState = uiState.copy(
                 hasPreciseLocation = hasFine,
-                isMyLocationEnabled = hasAny
+                isMyLocationEnabled = hasAny,
+                lastLocation = if (hasAny) uiState.lastLocation else null
             )
             if (!hasAny) {
                 lastLocation = null
@@ -139,11 +131,6 @@ class MapsActivity :
         activeMatrixFinders.forEach { it.cancel() }
         activeMatrixFinders.clear()
         super.onDestroy()
-    }
-
-    private fun isApiKeyConfigured(): Boolean {
-        val key = BuildConfig.MAPS_API_KEY
-        return key.isNotBlank() && key.trim() != "DEFAULT_API_KEY"
     }
 
     private fun showLoading() {
@@ -180,6 +167,7 @@ class MapsActivity :
                 return@loadLastLocationAsync
             }
             lastLocation = location
+            uiState = uiState.copy(lastLocation = location)
             launchMatrixFinders(location)
         }
     }
@@ -201,7 +189,7 @@ class MapsActivity :
     }
 
     private fun launchMatrixFinders(origin: Location) {
-        val allPositions = uiState.listings.map { LatLng(it.latitude, it.longitude) }
+        val allPositions = uiState.listings.map { GeoPoint(it.latitude, it.longitude) }
         var i = 0
         while (i < allPositions.size) {
             val end = (i + MATRIX_BATCH_SIZE).coerceAtMost(allPositions.size)
@@ -253,10 +241,11 @@ class MapsActivity :
             if (location != null) {
                 cameraRequestSeq++
                 uiState = uiState.copy(
+                    lastLocation = location,
                     cameraTarget = CameraTarget(
                         latitude = location.latitude,
                         longitude = location.longitude,
-                        zoom = 12f,
+                        zoom = 13.0,
                         requestId = cameraRequestSeq
                     )
                 )
@@ -412,8 +401,8 @@ class MapsActivity :
     companion object {
         private const val TAG = "MapsActivity"
 
-        // Safe under both TRAFFIC_UNAWARE (625 max elements) and TRANSIT (100 max elements).
-        const val MATRIX_BATCH_SIZE = 100
+        // Safe batch size for OSRM public table API URL length and element limits.
+        const val MATRIX_BATCH_SIZE = 50
 
         @JvmStatic
         @VisibleForTesting

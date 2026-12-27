@@ -1,9 +1,0 @@
-<resources>
-    <!--
-        API keys are no longer stored in XML resource files.
-        Add your restricted Maps API key to local.properties (gitignored):
-            MAPS_API_KEY=your_restricted_key
-        It is injected into AndroidManifest.xml and BuildConfig by the
-        Google Maps Platform Secrets Gradle Plugin.
-    -->
-</resources>

@@ -99,13 +99,13 @@
     <string name="khoang_cach">Tính khoảng cách từ đây đến các địa chỉ</string>
     <string name="share">Chia sẻ</string>
     <string name="show_directions">Chỉ đường</string>
-    <string name="missing_api_key">Chưa cấu hình MAPS_API_KEY trong local.properties</string>
     <string name="location_unavailable">Chưa lấy được vị trí hiện tại</string>
-    <string name="geocoding_empty">Không tải được dữ liệu hoặc vượt quá giới hạn Geocoding API</string>
+    <string name="geocoding_empty">Không tải được dữ liệu hoặc vượt quá giới hạn Geocoding</string>
     <string name="matrix_empty">Không tính được khoảng cách hoặc vượt quá giới hạn API</string>
     <string name="direction_empty">Không tìm được đường đi</string>
+    <string name="view_details">Xem chi tiết</string>
     <string name="location_rationale_title">Cần quyền truy cập vị trí</string>
-    <string name="location_rationale_message">Ứng dụng có thể dùng vị trí gần đúng để hiển thị bản đồ quanh bạn, hoặc bạn có thể nhấn nút &quot;Use precise location&quot; để cấp vị trí chính xác theo phiên. Tọa độ chỉ được gửi qua máy chủ proxy của ứng dụng tới Google Routes API để tính khoảng cách và chỉ đường, không được lưu trữ hay dùng cho mục đích khác.</string>
+    <string name="location_rationale_message">Ứng dụng có thể dùng vị trí gần đúng để hiển thị bản đồ quanh bạn, hoặc bạn có thể nhấn nút &quot;Use precise location&quot; để cấp vị trí chính xác theo phiên. Tọa độ chỉ được gửi qua máy chủ proxy tới dịch vụ định tuyến mã nguồn mở (OSRM) để tính khoảng cách và chỉ đường, không được lưu trữ hay dùng cho mục đích khác.</string>
     <string name="location_button_error">Không thể mở nút vị trí hệ thống. Đang chuyển sang yêu cầu vị trí gần đúng.</string>
     <string name="location_denied_title">Quyền vị trí đã bị tắt</string>
     <string name="location_denied_message">Bạn đã từ chối quyền vị trí. Hãy mở Cài đặt ứng dụng để cấp lại quyền nếu muốn xem vị trí và tính khoảng cách.</string>

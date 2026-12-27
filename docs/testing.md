@@ -1,6 +1,6 @@
 # Testing Strategy
 
-This project is a **single-Activity pure Jetpack Compose Material 3** app (`MapsActivity.kt`, `AppNavigation.kt` with Navigation 3 `1.2.2` + `SupportingPaneSceneStrategy` `1.3.0`, `MapsScreen.kt` with `maps-compose:6.7.2` + `locationbutton-compose:1.0.0-alpha01`, `DetailLocationScreen.kt`), Java/Kotlin 17, Gradle 9.9.4, AGP 9.5.3 (built-in Kotlin 2.2.10), `compileSdk 37`, `targetSdk 37`, plus a zero-dependency Node.js backend proxy (`backend/`).
+This project is a **single-Activity pure Jetpack Compose Material 3** app (`MapsActivity.kt`, `AppNavigation.kt` with Navigation 3 `1.2.2` + `SupportingPaneSceneStrategy` `1.3.0`, `MapsScreen.kt` with `org.maplibre.gl:android-sdk:13.8.1` + `locationbutton-compose:1.0.0-alpha01`, `DetailLocationScreen.kt`), Java/Kotlin 17, Gradle 9.9.4, AGP 9.5.3 (built-in Kotlin 2.2.10), `compileSdk 37`, `targetSdk 37`, plus a zero-dependency Node.js open-source proxy (`backend/` using OSRM + Nominatim).
 
 ## Test Frameworks
 
@@ -11,10 +11,10 @@ This project is a **single-Activity pure Jetpack Compose Material 3** app (`Maps
 
 ## Current Test Suites
 
-- `app/src/test/java/com/example/caotri/mapapplication/ExampleUnitTest.java` — Covers `Route` data access, `DirectionFinder` / `MatrixFinder` Routes API v2 parsing, `Geocoding` v4 response parsing, `MapsActivity.hasAnyLocationPermission`, `MapsActivity.shouldPromptOpenSettings`, and `MapsActivity.selectBestLocation`.
-- `app/src/test/java/com/example/caotri/mapapplication/DetailLocationComposeTest.kt` — Runs `DetailLocationScreen` locally under Robolectric with `createComposeRule()`, verifies rendered listing fields, `onShareClick` / `onDirectionsClick` callbacks, `formatAreaText` superscript formatting, Navigation 3 `Parcelable` route round-trips (`MapRoute`, `ListingDetailRoute`), and `MapsActivity.MATRIX_BATCH_SIZE == 100`.
+- `app/src/test/java/com/example/caotri/mapapplication/ExampleUnitTest.java` — Covers `Route` data access, `DirectionFinder` / `MatrixFinder` proxy response parsing, `Geocoding` proxy response parsing, `MapsActivity.hasAnyLocationPermission`, `MapsActivity.shouldPromptOpenSettings`, and `MapsActivity.selectBestLocation`.
+- `app/src/test/java/com/example/caotri/mapapplication/DetailLocationComposeTest.kt` — Runs `DetailLocationScreen` locally under Robolectric with `createComposeRule()`, verifies rendered listing fields, `onShareClick` / `onDirectionsClick` callbacks, `formatAreaText` superscript formatting, Navigation 3 `Parcelable` route round-trips (`MapRoute`, `ListingDetailRoute`), and `MapsActivity.MATRIX_BATCH_SIZE == 50`.
 - `app/src/androidTest/java/com/example/caotri/mapapplication/ApplicationTest.java` — Basic AndroidX instrumented context verification test.
-- `backend/server.test.mjs` — Covers `/healthz`, `POST /api/routes` (`TRAFFIC_UNAWARE`), `POST /api/route-matrix` (`TRAFFIC_UNAWARE`), and `POST /api/geocode` encoding, headers, validation, and no auto-retry on HTTP `429`.
+- `backend/server.test.mjs` — Covers `/healthz`, `POST /api/routes` (OSRM `lon,lat` order), `POST /api/route-matrix` (OSRM table API + null handling), and `POST /api/geocode` (Nominatim `User-Agent`, in-memory caching, `>= 1100 ms` rate limiting), and no auto-retry on HTTP `429`.
 
 ## Commands
 

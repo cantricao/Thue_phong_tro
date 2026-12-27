@@ -5,8 +5,6 @@ import android.os.Parcelable;
 
 import androidx.core.os.ParcelCompat;
 
-import com.google.android.gms.maps.model.LatLng;
-
 import java.io.Serializable;
 
 /**
@@ -18,7 +16,7 @@ public class InfoLocation implements Parcelable {
     private String areas;
     private String address;
     private String detail;
-    private LatLng latLng;
+    private GeoPoint latLng;
     private String route;
     private String location;
     private String format_address;
@@ -81,7 +79,7 @@ public class InfoLocation implements Parcelable {
         return detail;
     }
 
-    public LatLng getLatLng() {
+    public GeoPoint getLatLng() {
         return latLng;
     }
 
@@ -89,7 +87,7 @@ public class InfoLocation implements Parcelable {
         return title;
     }
 
-    public void setLatLng(LatLng latLng) {
+    public void setLatLng(GeoPoint latLng) {
         this.latLng = latLng;
     }
 
@@ -119,7 +117,7 @@ public class InfoLocation implements Parcelable {
         this.areas = in.readString();
         this.address = in.readString();
         this.detail = in.readString();
-        this.latLng = ParcelCompat.readParcelable(in, LatLng.class.getClassLoader(), LatLng.class);
+        this.latLng = ParcelCompat.readParcelable(in, GeoPoint.class.getClassLoader(), GeoPoint.class);
         this.route = in.readString();
         this.location = in.readString();
         this.format_address = in.readString();

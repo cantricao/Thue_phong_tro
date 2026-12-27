@@ -7,8 +7,6 @@ import android.util.Log;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 
-import com.google.android.gms.maps.model.LatLng;
-
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -32,8 +30,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Loads rental listings and geocodes addresses through the backend proxy (POST /api/geocode -> Geocoding API v4),
- * keeping server-side API keys completely off the Android APK.
+ * Loads rental listings and geocodes addresses through the open-source backend proxy
+ * (POST /api/geocode -> Nominatim / OpenStreetMap), with no paid API keys required.
  */
 public class Geocoding {
     private static final String TAG = "Geocoding";
@@ -191,7 +189,7 @@ public class Geocoding {
                 || !jsonLocation.has("longitude")) {
             return false;
         }
-        infoLocation.setLatLng(new LatLng(jsonLocation.getDouble("latitude"), jsonLocation.getDouble("longitude")));
+        infoLocation.setLatLng(new GeoPoint(jsonLocation.getDouble("latitude"), jsonLocation.getDouble("longitude")));
         infoLocation.setFormat_address(jsonResult.optString("formattedAddress"));
         return true;
     }

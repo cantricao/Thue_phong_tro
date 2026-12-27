@@ -1,19 +1,25 @@
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.plugin.compose'
-    id 'com.google.android.libraries.mapsplatform.secrets-gradle-plugin'
     id 'jacoco'
 }
 
-def secretProps = new Properties()
+def configProps = new Properties()
 def defaultsPropsFile = rootProject.file("local.defaults.properties")
 if (defaultsPropsFile.exists()) {
-    defaultsPropsFile.withInputStream { secretProps.load(it) }
+    defaultsPropsFile.withInputStream { configProps.load(it) }
 }
 def localPropsFile = rootProject.file("local.properties")
 if (localPropsFile.exists()) {
-    localPropsFile.withInputStream { secretProps.load(it) }
+    localPropsFile.withInputStream { configProps.load(it) }
 }
+
+def escapeBuildConfigString = { String value ->
+    '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
+}
+
+def mapStyleUrl = configProps.getProperty('MAP_STYLE_URL', 'https://tiles.openfreemap.org/styles/liberty')
+def routesProxyBaseUrl = configProps.getProperty('ROUTES_PROXY_BASE_URL', 'UNCONFIGURED')
 
 android {
     namespace 'com.example.caotri.mapapplication'
@@ -26,7 +32,8 @@ android {
         versionCode 1
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        manifestPlaceholders['MAPS_API_KEY'] = secretProps.getProperty('MAPS_API_KEY', 'DEFAULT_API_KEY')
+        buildConfigField "String", "MAP_STYLE_URL", escapeBuildConfigString(mapStyleUrl)
+        buildConfigField "String", "ROUTES_PROXY_BASE_URL", escapeBuildConfigString(routesProxyBaseUrl)
     }
 
     buildFeatures {
@@ -61,11 +68,6 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
-}
-
-secrets {
-    propertiesFileName = "local.properties"
-    defaultPropertiesFileName = "local.defaults.properties"
 }
 
 jacoco {
@@ -115,8 +117,8 @@ dependencies {
 
     implementation 'androidx.annotation:annotation:1.9.1'
     implementation 'androidx.fragment:fragment:1.8.6'
-    implementation 'com.google.android.gms:play-services-maps:20.1.0'
-    implementation 'com.google.maps.android:maps-compose:6.7.2'
+    // Free, open-source vector map rendering with OpenFreeMap / Protomaps styles (no API key required).
+    implementation 'org.maplibre.gl:android-sdk:13.8.1'
     implementation 'org.jsoup:jsoup:1.18.3'
 
     implementation 'androidx.activity:activity-compose:1.13.0'

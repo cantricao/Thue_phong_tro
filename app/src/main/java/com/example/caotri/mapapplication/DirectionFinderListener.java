@@ -1,8 +1,5 @@
 package com.example.caotri.mapapplication;
 
-import com.google.android.gms.maps.model.LatLng;
-
-import java.util.ArrayList;
 import java.util.List;
 
 

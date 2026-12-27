@@ -1,33 +1,36 @@
-# Google Maps Platform Backend Proxy
+# Free Open-Source Map Proxy (OSRM + Nominatim)
 
-Zero-dependency Node.js (>= 20) HTTP proxy that keeps your server-side Google Maps Platform API key off the Android APK and forwards requests to **Routes API v2** and **Geocoding API v4**:
+Zero-dependency Node.js (>= 20) HTTP proxy powering routing, distance matrices, and geocoding **with zero paid API keys** alongside **MapLibre Native + OpenFreeMap / Protomaps** vector tiles on Android:
 
-- `POST /api/routes` → `https://routes.googleapis.com/directions/v2:computeRoutes`
-- `POST /api/route-matrix` → `https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix`
-- `POST /api/geocode` → `https://geocode.googleapis.com/v4/geocode/address/{encodedAddress}`
-- `GET /healthz` → `{ "ok": true }`
+- `POST /api/routes` → **OSRM** `GET /route/v1/{profile}/{lon1},{lat1};{lon2},{lat2}`
+- `POST /api/route-matrix` → **OSRM** `GET /table/v1/{profile}/...`
+- `POST /api/geocode` → **Nominatim** `GET /search?format=jsonv2&limit=1&q=...` (in-memory cache + `>= 1100 ms` rate limiter + custom `User-Agent`)
+- `GET /healthz` → `{ "ok": true, "provider": "osrm+nominatim" }`
 
 ## Setup
 
-1. Enable **Routes API** and **Geocoding API** in the Google Cloud Console.
-2. Create a server-side API key restricted by **server IP address** and limited strictly to **Routes API** and **Geocoding API** ([Add restrictions to API keys](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys)).
-3. Run the proxy:
-
 ```bash
-export GOOGLE_MAPS_SERVER_API_KEY="your_restricted_server_key"
-export PORT=8080
 npm start
 ```
 
-4. Point the Android app to your deployed HTTPS proxy URL in `local.properties` (gitignored):
+Configure the Android app in `local.properties` (gitignored):
 
 ```properties
+# OpenFreeMap (free, no key, no usage limits): liberty | bright | positron
+MAP_STYLE_URL=https://tiles.openfreemap.org/styles/liberty
+# Or self-hosted Protomaps / PMTiles style JSON:
+# MAP_STYLE_URL=https://maps.example.com/style.json
+
+# Backend proxy URL (use http://10.0.2.2:8080 on Android emulator for local dev)
 ROUTES_PROXY_BASE_URL=https://your-proxy.example.com
 ```
 
-> **Privacy:** `server.mjs` does not log, store, or share user coordinates beyond forwarding requests to Google Maps Platform APIs. When deploying behind a reverse proxy or load balancer, ensure request-body logging is disabled so client coordinates are not retained in logs.
->
-> **Note:** For production, deploy behind HTTPS, add client authentication / rate limiting, and verify compliance with the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentskills_v1) including [Prohibited Territories](https://cloud.google.com/maps-platform/terms/maps-prohibited-territories?utm_campaign=gmp_git_agentskills_v1).
+## Public Endpoint Usage Policies & Production Notes
+
+- **OpenFreeMap** ([openfreemap.org](https://openfreemap.org/)): Free, open-source vector tiles with no API key or view limits; OpenStreetMap/OpenMapTiles attribution is required and displayed automatically by MapLibre Native. You can also self-host OpenFreeMap or **Protomaps** (`.pmtiles`).
+- **Nominatim Usage Policy** ([operations.osmfoundation.org/policies/nominatim](https://operations.osmfoundation.org/policies/nominatim/)): The public `nominatim.openstreetmap.org` server is strictly limited to **at most 1 request per second** across your whole app, requires a unique identifying **`User-Agent`**, requires caching results, and prohibits client-side autocomplete or bulk/scheduled scraping. For production apps with real user traffic, **self-host Nominatim or Photon** (or use a commercial OpenStreetMap provider) via `NOMINATIM_BASE_URL`.
+- **OSRM Demo Server**: `router.project-osrm.org` is a fair-use demo instance with no SLA. For production traffic, **self-host OSRM or Valhalla** via `OSRM_BASE_URL`.
+- **Privacy**: `server.mjs` does not log, store, or share user coordinates beyond forwarding requests upstream. Disable request-body logging in any front-end reverse proxy/load balancer.
 
 ## Test
 

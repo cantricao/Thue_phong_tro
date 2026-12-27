@@ -1,9 +1,9 @@
 {
-  "name": "thue-phong-tro-routes-proxy",
-  "version": "1.0.0",
+  "name": "thue-phong-tro-osm-proxy",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Zero-dependency backend proxy forwarding Android client routing requests to Google Maps Platform Routes API v2",
+  "description": "Zero-dependency open-source backend proxy forwarding Android requests to OSRM and Nominatim (no paid API keys required)",
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test server.test.mjs"

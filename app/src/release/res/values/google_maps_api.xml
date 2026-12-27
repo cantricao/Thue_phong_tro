@@ -1,8 +1,0 @@
-<resources>
-    <!--
-        Release API keys should be supplied via CI environment or local.properties (gitignored):
-            MAPS_API_KEY=your_restricted_release_key
-        Restrict the key in Google Cloud Console by Android package name, SHA-1 fingerprint,
-        and allowed APIs: https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys
-    -->
-</resources>

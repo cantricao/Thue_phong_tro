@@ -17,15 +17,6 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
-        <!--
-             MAPS_API_KEY is injected at build time by the Secrets Gradle Plugin
-             from local.properties (gitignored) or local.defaults.properties.
-             Never hardcode API keys in source control.
-        -->
-        <meta-data
-            android:name="com.google.android.geo.API_KEY"
-            android:value="${MAPS_API_KEY}" />
-
         <activity
             android:name=".MapsActivity"
             android:exported="true"
