@@ -17,7 +17,7 @@ if (localPropsFile.exists()) {
 
 android {
     namespace 'com.example.caotri.mapapplication'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId "com.example.caotri.mapapplication"

@@ -21,7 +21,9 @@ data class DetailColors(
     val value: Color = Color(0xFF0000FF)
 )
 
-val LocalDetailColors = staticCompositionLocalOf { DetailColors() }
+private val DefaultDetailColors = DetailColors()
+
+val LocalDetailColors = staticCompositionLocalOf { DefaultDetailColors }
 
 private val LightColors = lightColorScheme(
     primary = Color(0xFF008000),
@@ -40,7 +42,7 @@ private val AppTypography = Typography(
 fun MapAppTheme(
     content: @Composable () -> Unit
 ) {
-    CompositionLocalProvider(LocalDetailColors provides DetailColors()) {
+    CompositionLocalProvider(LocalDetailColors provides DefaultDetailColors) {
         MaterialTheme(
             colorScheme = LightColors,
             typography = AppTypography,

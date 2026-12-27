@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.core.content.IntentCompat
 import com.example.caotri.mapapplication.ui.detail.DetailLocationScreen
 import com.example.caotri.mapapplication.ui.detail.DetailLocationUiState
@@ -13,6 +14,7 @@ class DetailLocation : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         val infoLocation = IntentCompat.getParcelableExtra(intent, "details", InfoLocation::class.java)
         if (infoLocation == null) {
             finish()

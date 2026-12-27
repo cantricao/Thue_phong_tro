@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Android Google Maps rental-listing app (`com.example.caotri.mapapplication`, AGP `9.5.3`, Gradle `9.9.4`, built-in Kotlin `2.2.10`, Compose BOM `2025.02.00`, Java `17`, `minSdk 24`, `targetSdk 35`, `compileSdk 35`).
+Android Google Maps rental-listing app (`com.example.caotri.mapapplication`, AGP `9.5.3`, Gradle `9.9.4`, built-in Kotlin `2.2.10`, Compose BOM `2025.02.00`, Java `17`, `minSdk 24`, `targetSdk 35`, `compileSdk 36`).
 
 - **UI architecture**: Hybrid — `MapsActivity` uses XML Views (`activity_maps.xml`); `DetailLocation` uses Jetpack Compose Material 3 (`DetailLocationScreen.kt`, `MapAppTheme.kt`).
 - **Testing strategy & commands**: See [docs/testing.md](docs/testing.md).
