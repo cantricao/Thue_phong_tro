@@ -112,4 +112,17 @@ public class ExampleUnitTest {
         assertFalse(MapsActivity.shouldPromptOpenSettings(false, true));
         assertTrue(MapsActivity.shouldPromptOpenSettings(false, false));
     }
+
+    @Test
+    public void applyGeocodeResponseParsesGeocodingV4Payload() throws Exception {
+        InfoLocation info = new InfoLocation("Title", "3M", "20m2", "123 St", "Detail");
+        String v4Json = "{ \"results\": [{ \"placeId\": \"ChIJ123\", "
+                + "\"location\": { \"latitude\": 10.77, \"longitude\": 106.69 }, "
+                + "\"formattedAddress\": \"123 St, District 10, HCMC\" }] }";
+        assertTrue(Geocoding.applyGeocodeResponse(info, v4Json));
+        assertEquals(10.77, info.getLatLng().latitude, 0.0001);
+        assertEquals(106.69, info.getLatLng().longitude, 0.0001);
+        assertEquals("123 St, District 10, HCMC", info.getFormat_address());
+        assertFalse(Geocoding.applyGeocodeResponse(info, "{ \"results\": [] }"));
+    }
 }

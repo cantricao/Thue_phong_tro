@@ -10,6 +10,8 @@ import android.location.Location;
 import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.View;
 import android.widget.ImageView;
@@ -44,6 +46,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MapsActivity extends AppCompatActivity implements
         OnMapReadyCallback,
@@ -53,6 +57,10 @@ public class MapsActivity extends AppCompatActivity implements
         GeocodingListener,
         DirectionFinderListener {
 
+    private interface LocationCallback {
+        void onLocationResult(@Nullable Location location);
+    }
+
     private static final int MATRIX_BATCH_SIZE = 23;
     public static final int RESULT_SHOW_DIRECTIONS = 2;
 
@@ -60,6 +68,8 @@ public class MapsActivity extends AppCompatActivity implements
     private final List<Marker> destinationMarkers = new ArrayList<>();
     private final Map<Marker, InfoLocation> markerInfoMap = new HashMap<>();
     private final List<MatrixFinder> activeMatrixFinders = new ArrayList<>();
+    private final ExecutorService locationExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private List<InfoLocation> pendingLocations;
     private List<Polyline> polylinePaths;
     private Location mLastLocation;
@@ -144,6 +154,7 @@ public class MapsActivity extends AppCompatActivity implements
 
     @Override
     protected void onDestroy() {
+        locationExecutor.shutdownNow();
         if (geocodingTask != null) {
             geocodingTask.cancel();
         }
@@ -185,13 +196,21 @@ public class MapsActivity extends AppCompatActivity implements
             requestLocationWithRationale();
             return;
         }
-        if (mLastLocation == null) {
-            mLastLocation = getLocation();
-        }
-        if (mLastLocation == null) {
-            Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show();
+        if (mLastLocation != null) {
+            launchMatrixFinders(mLastLocation);
             return;
         }
+        loadLastLocationAsync(location -> {
+            if (location == null) {
+                Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            mLastLocation = location;
+            launchMatrixFinders(location);
+        });
+    }
+
+    private void launchMatrixFinders(@NonNull Location origin) {
         // Snapshot LatLng coordinates on the main thread before invoking background tasks.
         List<LatLng> allPositions = new ArrayList<>(destinationMarkers.size());
         for (Marker marker : destinationMarkers) {
@@ -200,7 +219,7 @@ public class MapsActivity extends AppCompatActivity implements
         int size = allPositions.size();
         for (int i = 0; i < size; i += MATRIX_BATCH_SIZE) {
             int end = Math.min(i + MATRIX_BATCH_SIZE, size);
-            MatrixFinder finder = new MatrixFinder(this, mLastLocation, allPositions.subList(i, end), i);
+            MatrixFinder finder = new MatrixFinder(this, origin, allPositions.subList(i, end), i);
             activeMatrixFinders.add(finder);
             finder.execute();
         }
@@ -287,15 +306,66 @@ public class MapsActivity extends AppCompatActivity implements
         } catch (SecurityException e) {
             return;
         }
-        mLastLocation = getLocation();
-        if (mLastLocation != null) {
-            LatLng userLatLng = new LatLng(mLastLocation.getLatitude(), mLastLocation.getLongitude());
-            CameraPosition cameraPosition = new CameraPosition.Builder()
-                    .target(userLatLng)
-                    .zoom(12)
-                    .build();
-            mMap.animateCamera(CameraUpdateFactory.newCameraPosition(cameraPosition));
+        loadLastLocationAsync(location -> {
+            mLastLocation = location;
+            if (location != null && mMap != null) {
+                LatLng userLatLng = new LatLng(location.getLatitude(), location.getLongitude());
+                CameraPosition cameraPosition = new CameraPosition.Builder()
+                        .target(userLatLng)
+                        .zoom(12)
+                        .build();
+                mMap.animateCamera(CameraUpdateFactory.newCameraPosition(cameraPosition));
+            }
+        });
+    }
+
+    /**
+     * Queries LocationManager Binder IPC off the main thread to eliminate ANR risk
+     * during system_server contention, posting the result back onto the main Looper.
+     */
+    private void loadLastLocationAsync(@NonNull LocationCallback callback) {
+        boolean hasFine = hasFinePermission();
+        boolean hasCoarse = hasCoarsePermission();
+        if (!hasFine && !hasCoarse) {
+            callback.onLocationResult(null);
+            return;
         }
+        Context appContext = getApplicationContext();
+        locationExecutor.execute(() -> {
+            Location resolved = readLastKnownLocation(appContext, hasFine, hasCoarse);
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                callback.onLocationResult(resolved);
+            });
+        });
+    }
+
+    @Nullable
+    private static Location readLastKnownLocation(Context context, boolean hasFine, boolean hasCoarse) {
+        LocationManager lm = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null) {
+            return null;
+        }
+        Location gpsLoc = null;
+        Location netLoc = null;
+        // Guard GPS_PROVIDER and NETWORK_PROVIDER separately so coarse-only grants still fall back to network.
+        if (hasFine && lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            try {
+                gpsLoc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+            } catch (SecurityException ignored) {
+                gpsLoc = null;
+            }
+        }
+        if (hasCoarse && lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+            try {
+                netLoc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+            } catch (SecurityException ignored) {
+                netLoc = null;
+            }
+        }
+        return selectBestLocation(gpsLoc, netLoc);
     }
 
     @Override
@@ -367,37 +437,6 @@ public class MapsActivity extends AppCompatActivity implements
                 info.setRoute(snippet);
             }
         }
-    }
-
-    public Location getLocation() {
-        boolean hasFine = hasFinePermission();
-        boolean hasCoarse = hasCoarsePermission();
-        if (!hasFine && !hasCoarse) {
-            return null;
-        }
-        LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
-        if (lm == null) {
-            return null;
-        }
-        Location gpsLoc = null;
-        Location netLoc = null;
-        // Guard GPS_PROVIDER and NETWORK_PROVIDER separately so coarse-only grants still fall back to network.
-        if (hasFine && lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-            try {
-                gpsLoc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-            } catch (SecurityException ignored) {
-                gpsLoc = null;
-            }
-        }
-        if (hasCoarse && lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-            try {
-                netLoc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
-            } catch (SecurityException ignored) {
-                netLoc = null;
-            }
-        }
-
-        return selectBestLocation(gpsLoc, netLoc);
     }
 
     @Override

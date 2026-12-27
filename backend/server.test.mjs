@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   COMPUTE_ROUTES_URL,
   COMPUTE_ROUTE_MATRIX_URL,
+  GEOCODE_ADDRESS_BASE_URL,
+  GEOCODE_FIELD_MASK,
   MATRIX_FIELD_MASK,
   ROUTES_FIELD_MASK,
   SOLUTION_ID,
@@ -89,5 +91,59 @@ test('POST /api/route-matrix validates coordinates and does not retry on HTTP 42
     });
     assert.equal(quotaRes.status, 429);
     assert.equal(callCount, 1);
+  });
+});
+
+test('POST /api/geocode encodes special characters, sets Geocoding v4 headers, and does not retry on 429', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    if (calls.length === 1) {
+      return new Response(
+        JSON.stringify({
+          results: [
+            {
+              placeId: 'ChIJ123',
+              location: { latitude: 10.77, longitude: 106.69 },
+              formattedAddress: '7/1 King St #2, HCMC',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({ error: { message: 'Rate limited' } }), { status: 429 });
+  };
+
+  await withServer({ apiKey: 'test-server-key', fetchImpl }, async (baseUrl) => {
+    const badRes = await fetch(`${baseUrl}/api/geocode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address: '   ' }),
+    });
+    assert.equal(badRes.status, 400);
+    assert.equal(calls.length, 0);
+
+    const okRes = await fetch(`${baseUrl}/api/geocode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address: '7/1 King St #2+A' }),
+    });
+    assert.equal(okRes.status, 200);
+    const data = await okRes.json();
+    assert.equal(data.results[0].location.latitude, 10.77);
+    assert.equal(calls[0].url, `${GEOCODE_ADDRESS_BASE_URL}7%2F1%20King%20St%20%232%2BA`);
+    assert.equal(calls[0].init.method, 'GET');
+    assert.equal(calls[0].init.headers['X-Goog-Api-Key'], 'test-server-key');
+    assert.equal(calls[0].init.headers['X-Goog-FieldMask'], GEOCODE_FIELD_MASK);
+    assert.equal(calls[0].init.headers['X-Goog-Maps-Solution-ID'], SOLUTION_ID);
+
+    const quotaRes = await fetch(`${baseUrl}/api/geocode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address: '123 Main St' }),
+    });
+    assert.equal(quotaRes.status, 429);
+    assert.equal(calls.length, 2);
   });
 });
