@@ -5,6 +5,7 @@ import android.os.Looper;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 
 import com.google.android.gms.maps.model.LatLng;
 
@@ -20,21 +21,25 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+/**
+ * Loads rental listings and geocodes addresses through the backend proxy (POST /api/geocode -> Geocoding API v4),
+ * keeping server-side API keys completely off the Android APK.
+ */
 public class Geocoding {
     private static final String TAG = "Geocoding";
-    // NOTE: Avoid shipping Geocoding web-service API keys in production APKs.
-    // Call the Geocoding API from a backend service instead.
-    private static final String GEOCODING_URL_API = "https://maps.googleapis.com/maps/api/geocode/json?address=";
     private static final String LISTINGS_URL = "https://thuephongtro.com";
     private static final int TIMEOUT_MS = 5_000;
+    private static final Set<String> FAILED_ADDRESS_KEYS = ConcurrentHashMap.newKeySet();
 
     private final GeocodingListener listener;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -46,14 +51,15 @@ public class Geocoding {
 
     public void execute() {
         listener.onGeocodingStart();
-        if (!hasConfiguredApiKey()) {
-            Log.w(TAG, "Skipping Geocoding request: missing MAPS_API_KEY.");
+        String baseUrl = DirectionFinder.getProxyBaseUrl();
+        if (baseUrl == null) {
+            Log.w(TAG, "Skipping Geocoding request: missing ROUTES_PROXY_BASE_URL.");
             listener.onGeocodingSuccess(new ArrayList<>());
             executor.shutdown();
             return;
         }
         executor.execute(() -> {
-            ArrayList<InfoLocation> infoLocations = loadAndGeocodeListings();
+            ArrayList<InfoLocation> infoLocations = loadAndGeocodeListings(baseUrl);
             mainHandler.post(() -> listener.onGeocodingSuccess(infoLocations));
             executor.shutdown();
         });
@@ -63,12 +69,12 @@ public class Geocoding {
         executor.shutdownNow();
     }
 
-    private boolean hasConfiguredApiKey() {
-        String key = BuildConfig.MAPS_API_KEY;
-        return key != null && !key.trim().isEmpty() && !"DEFAULT_API_KEY".equals(key.trim());
+    @VisibleForTesting
+    static void clearFailedAddressLatch() {
+        FAILED_ADDRESS_KEYS.clear();
     }
 
-    private ArrayList<InfoLocation> loadAndGeocodeListings() {
+    private ArrayList<InfoLocation> loadAndGeocodeListings(String baseUrl) {
         ArrayList<InfoLocation> results = new ArrayList<>();
         try {
             Document tphcm = Jsoup.connect(LISTINGS_URL)
@@ -107,8 +113,7 @@ public class Geocoding {
                         detailEl.text()
                 );
                 infoLocation.setUrl(href);
-                // Call findLocation once per listing instead of twice to avoid doubling API quota usage.
-                InfoLocation geocoded = findLocation(infoLocation);
+                InfoLocation geocoded = findLocation(baseUrl, infoLocation);
                 if (geocoded != null) {
                     results.add(geocoded);
                 }
@@ -120,24 +125,40 @@ public class Geocoding {
     }
 
     @Nullable
-    private InfoLocation findLocation(InfoLocation infoLocation) throws IOException, JSONException {
-        if (infoLocation.getAddress() == null || infoLocation.getAddress().trim().isEmpty()) {
+    private InfoLocation findLocation(String baseUrl, InfoLocation infoLocation) throws IOException, JSONException {
+        String address = infoLocation.getAddress();
+        if (address == null) {
             return null;
         }
-        String link = GEOCODING_URL_API
-                + URLEncoder.encode(infoLocation.getAddress(), StandardCharsets.UTF_8.name())
-                + "&key=" + BuildConfig.MAPS_API_KEY;
+        String trimmed = address.trim();
+        if (trimmed.isEmpty() || FAILED_ADDRESS_KEYS.contains(trimmed)) {
+            return null;
+        }
+        JSONObject payload = new JSONObject();
+        payload.put("address", trimmed);
+
         HttpURLConnection conn = null;
         try {
-            URL url = new URL(link);
+            URL url = new URL(baseUrl + "/api/geocode");
             conn = (HttpURLConnection) url.openConnection();
             conn.setConnectTimeout(TIMEOUT_MS);
             conn.setReadTimeout(TIMEOUT_MS);
-            conn.setRequestMethod("GET");
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(bytes);
+            }
             int code = conn.getResponseCode();
-            // Do not automatically retry 400/403/429 responses.
+            // Do not automatically retry 400, 403, or 429 responses.
+            if (code == 400 || code == 403 || code == 429) {
+                FAILED_ADDRESS_KEYS.add(trimmed);
+                Log.w(TAG, "Geocode proxy rejected address with HTTP " + code + "; latching key.");
+                return null;
+            }
             if (code != HttpURLConnection.HTTP_OK) {
-                Log.w(TAG, "Geocoding HTTP status: " + code);
+                Log.w(TAG, "Geocode proxy HTTP status: " + code);
                 return null;
             }
             StringBuilder buffer = new StringBuilder();
@@ -148,24 +169,30 @@ public class Geocoding {
                     buffer.append(line).append('\n');
                 }
             }
-            JSONObject jsonData = new JSONObject(buffer.toString());
-            if (!"OK".equals(jsonData.optString("status"))) {
-                return null;
-            }
-            JSONArray jsonResults = jsonData.optJSONArray("results");
-            if (jsonResults == null || jsonResults.length() == 0) {
-                return null;
-            }
-            JSONObject jsonResult = jsonResults.getJSONObject(0);
-            JSONObject jsonGeometry = jsonResult.getJSONObject("geometry");
-            JSONObject jsonLocation = jsonGeometry.getJSONObject("location");
-            infoLocation.setLatLng(new LatLng(jsonLocation.getDouble("lat"), jsonLocation.getDouble("lng")));
-            infoLocation.setFormat_address(jsonResult.optString("formatted_address"));
-            return infoLocation;
+            return applyGeocodeResponse(infoLocation, buffer.toString()) ? infoLocation : null;
         } finally {
             if (conn != null) {
                 conn.disconnect();
             }
         }
+    }
+
+    @VisibleForTesting
+    static boolean applyGeocodeResponse(InfoLocation infoLocation, String json) throws JSONException {
+        JSONObject jsonData = new JSONObject(json);
+        JSONArray jsonResults = jsonData.optJSONArray("results");
+        if (jsonResults == null || jsonResults.length() == 0) {
+            return false;
+        }
+        JSONObject jsonResult = jsonResults.getJSONObject(0);
+        JSONObject jsonLocation = jsonResult.optJSONObject("location");
+        if (jsonLocation == null
+                || !jsonLocation.has("latitude")
+                || !jsonLocation.has("longitude")) {
+            return false;
+        }
+        infoLocation.setLatLng(new LatLng(jsonLocation.getDouble("latitude"), jsonLocation.getDouble("longitude")));
+        infoLocation.setFormat_address(jsonResult.optString("formattedAddress"));
+        return true;
     }
 }
