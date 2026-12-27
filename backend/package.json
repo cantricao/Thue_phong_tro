@@ -1,0 +1,14 @@
+{
+  "name": "thue-phong-tro-routes-proxy",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency backend proxy forwarding Android client routing requests to Google Maps Platform Routes API v2",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test server.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -74,4 +74,34 @@ public class ExampleUnitTest {
         gps.setAccuracy(80.0f);
         assertSame(net, MapsActivity.selectBestLocation(gps, net));
     }
+
+    @Test
+    public void parseRoutesResponseParsesDistanceDurationAndPolyline() throws Exception {
+        String json = "{ \"routes\": [{ \"distanceMeters\": 772, \"duration\": \"165s\", "
+                + "\"polyline\": { \"encodedPolyline\": \"_p~iF~ps|U_ulLnnqC_mqNvxq`@\" } }] }";
+        java.util.List<Route> routes = DirectionFinder.parseRoutesResponse(json);
+        assertEquals(1, routes.size());
+        assertEquals(772, routes.get(0).distance.value);
+        assertEquals("772 m", routes.get(0).distance.text);
+        assertEquals(165, routes.get(0).duration.value);
+        assertEquals("3 min", routes.get(0).duration.text);
+        assertEquals(3, routes.get(0).points.size());
+        assertEquals("2.5 km", DirectionFinder.formatDistanceMeters(2500));
+        assertEquals("1 h 5 min", DirectionFinder.formatDurationSeconds(3900));
+    }
+
+    @Test
+    public void parseRouteMatrixResponseMapsOutOfOrderIndicesAndSkipsMissingRoutes() throws Exception {
+        String json = "["
+                + "{ \"originIndex\": 0, \"destinationIndex\": 2, \"distanceMeters\": 5598, \"duration\": \"402s\", \"condition\": \"ROUTE_EXISTS\", \"status\": {} },"
+                + "{ \"originIndex\": 0, \"destinationIndex\": 1, \"condition\": \"ROUTE_NOT_FOUND\", \"status\": {} },"
+                + "{ \"originIndex\": 0, \"destinationIndex\": 0, \"distanceMeters\": 822, \"duration\": \"160s\", \"condition\": \"ROUTE_EXISTS\", \"status\": {} }"
+                + "]";
+        java.util.List<Route> routes = MatrixFinder.parseRouteMatrixResponse(json, 3);
+        assertEquals(3, routes.size());
+        assertEquals(822, routes.get(0).distance.value);
+        assertNull(routes.get(1));
+        assertEquals(5598, routes.get(2).distance.value);
+        assertEquals("5.6 km", routes.get(2).distance.text);
+    }
 }
